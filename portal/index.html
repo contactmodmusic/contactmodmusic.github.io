@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MOD Music Label — Team Portal</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --bg:#12100c; --bg2:#1a1712; --card:#1e1a14; --line:#3a332a;
+    --cream:#ece5d3; --cream-dim:#b8ae97; --gold:#c8a94e; --gold-dark:#9a7f33;
+    --red:#d97b6c; --green:#9dc08b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--cream);
+    font-family:"Segoe UI",system-ui,-apple-system,sans-serif;line-height:1.5}
+  h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:600;margin:.2em 0 .5em}
+  h1{font-size:1.7rem} h2{font-size:1.3rem;color:var(--gold)} h3{font-size:1.05rem}
+  a{color:var(--gold)}
+  .wrap{max-width:960px;margin:0 auto;padding:20px 16px 60px}
+  header.top{display:flex;align-items:center;justify-content:space-between;
+    border-bottom:1px solid var(--line);padding:14px 16px;background:var(--bg2);
+    position:sticky;top:0;z-index:10}
+  .brand{font-family:Georgia,serif;font-size:1.15rem;letter-spacing:.06em}
+  .brand b{color:var(--gold);font-weight:700}
+  .who{font-size:.85rem;color:var(--cream-dim);text-align:right}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px;margin:14px 0}
+  label{display:block;font-size:.85rem;color:var(--cream-dim);margin:10px 0 4px}
+  input,select,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);
+    background:var(--bg);color:var(--cream);font-size:1rem;font-family:inherit}
+  textarea{min-height:70px;resize:vertical}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:640px){.row{grid-template-columns:1fr}}
+  button,.btn{display:inline-block;background:var(--gold);color:#171410;border:none;
+    padding:10px 18px;border-radius:8px;font-size:.95rem;font-weight:600;cursor:pointer;
+    text-decoration:none}
+  button:hover,.btn:hover{background:var(--gold-dark);color:#fff}
+  button.ghost,.btn.ghost{background:transparent;color:var(--gold);border:1px solid var(--gold)}
+  button.small{padding:5px 10px;font-size:.82rem}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  nav.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 4px}
+  nav.tabs button{background:var(--bg2);color:var(--cream-dim);border:1px solid var(--line)}
+  nav.tabs button.active{background:var(--gold);color:#171410}
+  .msg{padding:12px 14px;border-radius:8px;margin:12px 0;font-size:.95rem}
+  .msg.err{background:#3a1f1a;border:1px solid var(--red);color:#f0c4bb}
+  .msg.ok{background:#22301d;border:1px solid var(--green);color:#cfe3c2}
+  .msg.info{background:#262019;border:1px solid var(--gold);color:var(--cream)}
+  table{width:100%;border-collapse:collapse;font-size:.92rem}
+  th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+  th{color:var(--gold);font-family:Georgia,serif}
+  .pill{display:inline-block;padding:1px 9px;border-radius:20px;border:1px solid var(--gold);
+    color:var(--gold);font-size:.75rem;white-space:nowrap}
+  .pill.dim{border-color:var(--cream-dim);color:var(--cream-dim)}
+  .muted{color:var(--cream-dim);font-size:.88rem}
+  .checks label{display:flex;gap:8px;align-items:center;color:var(--cream);font-size:.95rem;margin:4px 0}
+  .checks input{width:auto}
+  .task{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+  .task input[type=checkbox]{width:20px;height:20px;flex:none}
+  .task .done{text-decoration:line-through;color:var(--cream-dim)}
+  .task .carry{font-size:.72rem;color:var(--gold);border:1px solid var(--gold);
+    border-radius:12px;padding:0 7px;white-space:nowrap}
+  .hidden{display:none!important}
+  .center{max-width:430px;margin:6vh auto}
+  .stat{display:inline-block;margin:0 18px 8px 0}
+  .stat b{display:block;font-size:1.5rem;color:var(--gold);font-family:Georgia,serif}
+  ul.clean{list-style:none;padding:0;margin:6px 0}
+  ul.clean li{padding:6px 0;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand"><b>MOD</b> MUSIC LABEL &nbsp;·&nbsp; Team Portal</div>
+  <div class="who" id="whoBox"></div>
+</header>
+
+<div class="wrap">
+
+  <!-- Not configured notice -->
+  <div id="notConfigured" class="msg info hidden">
+    <strong>Portal not configured yet.</strong><br>
+    The Supabase connection details in <code>config.js</code> still need to be filled in
+    (project URL + anon key). See <code>README.md</code> for the setup steps.
+  </div>
+
+  <!-- ============ AUTH ============ -->
+  <section id="authView" class="center hidden">
+    <div class="card">
+      <h1 id="authTitle">Sign in</h1>
+      <div id="authMsg"></div>
+
+      <form id="loginForm">
+        <label>Email</label>
+        <input type="email" id="loginEmail" required autocomplete="email">
+        <label>Password</label>
+        <input type="password" id="loginPassword" required autocomplete="current-password">
+        <p><button type="submit" style="width:100%">Sign in</button></p>
+        <p class="muted">New to the team?
+          <a href="#" id="showRegister">Create an account</a></p>
+      </form>
+
+      <form id="registerForm" class="hidden">
+        <label>Your full name</label>
+        <input type="text" id="regName" required autocomplete="name">
+        <label>Email</label>
+        <input type="email" id="regEmail" required autocomplete="email">
+        <label>Password</label>
+        <input type="password" id="regPassword" required minlength="8" autocomplete="new-password">
+        <label>Your administration role at MOD</label>
+        <select id="regRole">
+          <option value="CEO">CEO</option>
+          <option value="COO">COO</option>
+          <option value="Producer">Executive Producer</option>
+          <option value="Engineer">Audio Engineer</option>
+        </select>
+        <p class="muted"><b>Administration only.</b> This portal is only for the
+          MOD administration team — CEO, COO, Executive Producer and Audio
+          Engineer. Artist accounts are not accepted. Your account starts as
+          <b>pending</b>: the CEO approves every account and confirms each role
+          before you can use the portal.
+          (The very first account created becomes the CEO account.)</p>
+        <p><button type="submit" style="width:100%">Create account</button></p>
+        <p class="muted">Already have an account?
+          <a href="#" id="showLogin">Sign in</a></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ PENDING ============ -->
+  <section id="pendingView" class="center hidden">
+    <div class="card">
+      <h1>Waiting for CEO approval</h1>
+      <p>Your account was created and is <b>pending</b>. The CEO (Diave) must approve it
+        and confirm your role before you can enter the portal.</p>
+      <p class="muted">Ask the CEO to approve you, then sign in again.</p>
+      <p><button class="ghost" onclick="signOut()">Sign out</button></p>
+    </div>
+  </section>
+
+  <!-- ============ APP ============ -->
+  <section id="appView" class="hidden">
+    <nav class="tabs" id="tabs"></nav>
+    <div id="viewMsg"></div>
+    <div id="viewBody"></div>
+  </section>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script>
+"use strict";
+/* ================= Setup ================= */
+const cfg = window.MOD_CONFIG || {};
+const configured = cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY &&
+  !String(cfg.SUPABASE_ANON_KEY).includes("PASTE_YOUR");
+let sb = null;
+if (configured) sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ARTISTS = ["Bitangaza Mutita","Obah Muzik","Dj Rose Grill","JOYSI","Multination Worship Team (project)","Other"];
+const TYPES = ["Single","Album/EP","Music Video","Event/Show","Other"];
+const STAGES = ["Idea","Writing","Recording","Mixing","Mastering","Ready to release","Released"];
+const READY = ["Final master","Cover art","Lyrics","Music video","Photos"];
+const STATUSES = ["New","In review","Approved","Changes needed","Done"];
+const ROLES = ["CEO","COO","Producer","Engineer"]; // administration only (Diave, 2026-12-20)
+const AGREEMENTS = ["Signed","Not signed yet","No agreement needed"];
+
+let me = null;        // my profile row
+let currentTab = "submit";
+
+/* ================= Auth ================= */
+function show(view){
+  ["authView","pendingView","appView"].forEach(v => $(v).classList.toggle("hidden", v !== view));
+}
+function authMsg(html, cls){ $("authMsg").innerHTML = html ? `<div class="msg ${cls||"err"}">${html}</div>` : ""; }
+function viewMsg(html, cls){ $("viewMsg").innerHTML = html ? `<div class="msg ${cls||"err"}">${html}</div>` : ""; }
+
+$("showRegister").addEventListener("click", e => { e.preventDefault();
+  $("loginForm").classList.add("hidden"); $("registerForm").classList.remove("hidden");
+  $("authTitle").textContent = "Create account"; authMsg(""); });
+$("showLogin").addEventListener("click", e => { e.preventDefault();
+  $("registerForm").classList.add("hidden"); $("loginForm").classList.remove("hidden");
+  $("authTitle").textContent = "Sign in"; authMsg(""); });
+
+$("loginForm").addEventListener("submit", async e => {
+  e.preventDefault(); authMsg("");
+  if (!sb) { authMsg("Portal not configured yet — see the notice above.", "info"); return; }
+  const { error } = await sb.auth.signInWithPassword({
+    email: $("loginEmail").value.trim(), password: $("loginPassword").value });
+  if (error) authMsg(esc(error.message));
+});
+
+$("registerForm").addEventListener("submit", async e => {
+  e.preventDefault(); authMsg("");
+  if (!sb) { authMsg("Portal not configured yet — see the notice above.", "info"); return; }
+  const { error } = await sb.auth.signUp({
+    email: $("regEmail").value.trim(), password: $("regPassword").value,
+    options: { data: { name: $("regName").value.trim(), declared_role: $("regRole").value } } });
+  if (error) { authMsg(esc(error.message)); return; }
+  authMsg("Account created. If email confirmation is on, confirm from your inbox first — then the CEO must approve your account before you can sign in.", "ok");
+});
+
+async function signOut(){ if (sb) await sb.auth.signOut(); location.reload(); }
+
+async function loadMe(){
+  const { data: { user } } = await sb.auth.getUser();
+  if (!user) { me = null; $("whoBox").innerHTML = ""; show("authView"); return; }
+  const { data: profile } = await sb.from("profiles").select("*").eq("id", user.id).single();
+  me = profile || null;
+  if (!me) { show("pendingView"); return; }
+  $("whoBox").innerHTML = `${esc(me.name || me.email)} · <span class="pill">${esc(me.role)}</span><br>` +
+    `<a href="#" onclick="signOut();return false;">Log out</a>`;
+  if (!me.approved) { show("pendingView"); return; }
+  show("appView"); buildTabs(); openTab(defaultTab());
+}
+
+function defaultTab(){
+  if (me.role === "CEO") return "dashboard";
+  if (me.role === "Producer") return "producer";
+  if (me.role === "Engineer") return "engineer";
+  if (me.role === "COO") return "coo";
+  return "submit";
+}
+
+function buildTabs(){
+  const tabs = [["submit","Submit project"],["projects","Projects"],["tasks","Daily tasks"]];
+  if (me.role === "Producer") tabs.push(["producer","Production board"]);
+  if (me.role === "Engineer") tabs.push(["engineer","Masters"]);
+  if (me.role === "COO") tabs.push(["coo","Bookings"]);
+  if (me.role === "CEO") tabs.push(
+    ["dashboard","CEO dashboard"],["producer","Production"],
+    ["engineer","Masters"],["coo","Bookings"],["accounts","Accounts"]);
+  $("tabs").innerHTML = tabs.map(([k,l]) =>
+    `<button data-tab="${k}" class="${k===currentTab?"active":""}">${l}</button>`).join("");
+  $("tabs").querySelectorAll("button").forEach(b =>
+    b.addEventListener("click", () => openTab(b.dataset.tab)));
+}
+
+function openTab(tab){
+  currentTab = tab; viewMsg("");
+  $("tabs").querySelectorAll("button").forEach(b =>
+    b.classList.toggle("active", b.dataset.tab === tab));
+  ({ submit: renderSubmit, projects: renderProjects, tasks: renderTasks,
+     artist: renderArtist, producer: renderProducer, engineer: renderEngineer,
+     coo: renderCoo, dashboard: renderDashboard, accounts: renderAccounts }[tab] || renderSubmit)();
+}
+
+const opts = (list, val) => list.map(o =>
+  `<option ${o===val?"selected":""}>${esc(o)}</option>`).join("");
+const canSeeAllProjects = () => ["CEO","Producer","Engineer","COO"].includes(me.role);
+
+/* ================= Submit / edit project ================= */
+function renderSubmit(editRow){
+  const r = editRow || {};
+  const ready = new Set(r.ready_items || []);
+  $("viewBody").innerHTML = `
+  <div class="card">
+    <h2>${editRow ? "Edit project" : "Submit a project"}</h2>
+    <form id="subForm">
+      <div class="row">
+        <div><label>Project title *</label><input id="f_title" required value="${esc(r.title||"")}"></div>
+        <div><label>Project type</label><select id="f_type">${opts(TYPES, r.project_type)}</select></div>
+      </div>
+      <div class="row">
+        <div><label>Artist</label><select id="f_artist">${opts(ARTISTS, r.artist)}</select></div>
+        <div><label>Featuring artist (optional)</label><input id="f_featuring" value="${esc(r.featuring||"")}"></div>
+      </div>
+      <div class="row">
+        <div><label>Your name (submitter)</label><input id="f_subname" value="${esc(r.submitter_name || me.name || "")}"></div>
+        <div><label>Your role</label><select id="f_subrole">${opts(ROLES, r.submitter_role || me.role)}</select></div>
+      </div>
+      <div class="row">
+        <div><label>Stage right now</label><select id="f_stage">${opts(STAGES, r.stage)}</select></div>
+        <div><label>Target release date</label><input type="date" id="f_date" value="${esc(r.target_date||"")}"></div>
+      </div>
+      <label>Songwriter(s) / credits</label><textarea id="f_credits">${esc(r.credits||"")}</textarea>
+      <div class="row">
+        <div><label>Producer</label><input id="f_producer" value="${esc(r.producer||"")}"></div>
+        <div><label>Audio engineer</label><input id="f_engineer" value="${esc(r.engineer||"")}"></div>
+      </div>
+      <label>What is ready already</label>
+      <div class="checks">${READY.map(x =>
+        `<label><input type="checkbox" class="f_ready" value="${esc(x)}" ${ready.has(x)?"checked":""}> ${esc(x)}</label>`).join("")}</div>
+      <div class="row">
+        <div><label>Demo / master link</label><input id="f_ldemo" value="${esc(r.link_demo||"")}"></div>
+        <div><label>Cover art link</label><input id="f_lcover" value="${esc(r.link_cover||"")}"></div>
+      </div>
+      <label>Video link</label><input id="f_lvideo" value="${esc(r.link_video||"")}">
+      <div class="row">
+        <div><label>Budget needed (amount)</label><input type="number" step="0.01" min="0" id="f_bamount" value="${esc(r.budget_amount ?? "")}"></div>
+        <div><label>Budget is for</label><input id="f_bpurpose" value="${esc(r.budget_purpose||"")}"></div>
+      </div>
+      <label>What do you need from the CEO?</label><textarea id="f_need">${esc(r.ceo_need||"")}</textarea>
+      <label>Agreement status</label><select id="f_agree">${opts(AGREEMENTS, r.agreement_status)}</select>
+      <label>Notes</label><textarea id="f_notes">${esc(r.notes||"")}</textarea>
+      <label>Attach files (cover art, master/demo audio, photos, documents)</label>
+      <input type="file" id="f_files" multiple>
+      ${editRow ? `<div id="attList" style="margin-top:10px"></div>` : ""}
+      <p><button type="submit">${editRow ? "Save changes" : "Submit project"}</button>
+      ${editRow ? `<button type="button" class="ghost" onclick="openTab('projects')">Cancel</button>` : ""}</p>
+    </form>
+  </div>`;
+  if (editRow) loadAttachments(editRow.id);
+  $("subForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const payload = {
+      title: $("f_title").value.trim(), project_type: $("f_type").value,
+      artist: $("f_artist").value, featuring: $("f_featuring").value.trim(),
+      submitter_name: $("f_subname").value.trim(), submitter_role: $("f_subrole").value,
+      stage: $("f_stage").value, target_date: $("f_date").value || null,
+      credits: $("f_credits").value, producer: $("f_producer").value.trim(),
+      engineer: $("f_engineer").value.trim(),
+      ready_items: [...document.querySelectorAll(".f_ready:checked")].map(c => c.value),
+      link_demo: $("f_ldemo").value.trim(), link_cover: $("f_lcover").value.trim(),
+      link_video: $("f_lvideo").value.trim(),
+      budget_amount: $("f_bamount").value === "" ? null : Number($("f_bamount").value),
+      budget_purpose: $("f_bpurpose").value.trim(), ceo_need: $("f_need").value,
+      agreement_status: $("f_agree").value, notes: $("f_notes").value
+    };
+    let subId = editRow && editRow.id, err;
+    if (editRow) ({ error: err } = await sb.from("submissions").update(payload).eq("id", subId));
+    else {
+      const res = await sb.from("submissions").insert({ ...payload, owner_id: me.id }).select().single();
+      err = res.error; if (res.data) subId = res.data.id;
+    }
+    if (err) { viewMsg(esc(err.message)); return; }
+    const files = $("f_files").files;
+    if (files.length && subId) {
+      const upErr = await uploadFiles(subId, files);
+      if (upErr) { viewMsg("Saved, but a file upload failed: " + esc(upErr), "info"); openTab("projects"); return; }
+    }
+    viewMsg(editRow ? "Project updated." : "Project submitted. The CEO can now review it.", "ok");
+    openTab("projects");
+  });
+}
+
+async function uploadFiles(submissionId, files){
+  for (const f of files) {
+    const kind = f.type.startsWith("audio") ? "audio"
+      : f.type.startsWith("image") ? (f.name.toLowerCase().includes("cover") ? "cover" : "photo")
+      : "document";
+    const path = `${me.id}/${submissionId}/${Date.now()}_${f.name.replace(/[^\w.\-]+/g, "_")}`;
+    const { error } = await sb.storage.from("project-files").upload(path, f);
+    if (error) return error.message;
+    const { error: e2 } = await sb.from("attachments").insert({
+      submission_id: submissionId, owner_id: me.id, file_name: f.name, storage_path: path, kind });
+    if (e2) return e2.message;
+  }
+  return null;
+}
+
+async function loadAttachments(submissionId){
+  const { data } = await sb.from("attachments").select("*").eq("submission_id", submissionId).order("created_at");
+  const box = $("attList"); if (!box) return;
+  if (!data || !data.length) { box.innerHTML = `<p class="muted">No files attached yet.</p>`; return; }
+  box.innerHTML = `<h3>Attached files</h3>` + data.map(a =>
+    `<div class="task"><span style="flex:1">${esc(a.file_name)} <span class="pill dim">${esc(a.kind)}</span></span>
+     <button class="small ghost" onclick="downloadAtt('${a.storage_path}')">Download</button>
+     ${(a.owner_id === me.id || me.role === "CEO") ? `<button class="small ghost" onclick="deleteAtt('${a.id}','${a.storage_path}')">Delete</button>` : ""}
+    </div>`).join("");
+}
+async function downloadAtt(path){
+  const { data, error } = await sb.storage.from("project-files").createSignedUrl(path, 120);
+  if (error) { viewMsg(esc(error.message)); return; }
+  window.open(data.signedUrl, "_blank");
+}
+async function deleteAtt(id, path){
+  await sb.storage.from("project-files").remove([path]);
+  await sb.from("attachments").delete().eq("id", id);
+  openTab("projects");
+}
+
+/* ================= Projects list ================= */
+async function fetchSubmissions(){
+  const { data, error } = await sb.from("submissions").select("*").order("created_at", { ascending: false });
+  if (error) { viewMsg(esc(error.message)); return []; }
+  return data || [];
+}
+
+async function renderProjects(){
+  const rows = await fetchSubmissions();
+  $("viewBody").innerHTML = `<div class="card"><h2>${canSeeAllProjects() ? "All projects" : "My projects"}</h2>
+    ${rows.length ? `<table><tr><th>Title</th><th>Artist</th><th>Stage</th><th>Target</th><th>Status</th><th></th></tr>
+    ${rows.map(r => `<tr>
+      <td><b>${esc(r.title)}</b><br><span class="muted">${esc(r.project_type)} · by ${esc(r.submitter_name || "")}</span></td>
+      <td>${esc(r.artist)}</td><td>${esc(r.stage)}</td><td>${esc(r.target_date || "—")}</td>
+      <td><span class="pill">${esc(r.status)}</span></td>
+      <td style="white-space:nowrap">
+        ${(r.owner_id === me.id || me.role === "CEO") ? `<button class="small" onclick="editProject('${r.id}')">Edit</button>` : ""}
+        <button class="small ghost" onclick="viewProject('${r.id}')">View</button>
+      </td></tr>`).join("")}</table>`
+    : `<p class="muted">No projects yet. Use “Submit project” to add the first one.</p>`}
+    </div><div id="projectDetail"></div>`;
+  window._subs = rows;
+}
+async function editProject(id){
+  const r = (window._subs || []).find(s => s.id === id);
+  if (r) { openTab("submit"); renderSubmit(r); }
+}
+async function viewProject(id){
+  const r = (window._subs || []).find(s => s.id === id);
+  if (!r) return;
+  const { data: atts } = await sb.from("attachments").select("*").eq("submission_id", id);
+  $("projectDetail").innerHTML = `<div class="card">
+    <h2>${esc(r.title)}</h2>
+    <p><span class="pill">${esc(r.status)}</span> <span class="pill dim">${esc(r.project_type)}</span>
+       <span class="pill dim">${esc(r.stage)}</span></p>
+    <table>
+      <tr><th>Artist</th><td>${esc(r.artist)}${r.featuring ? " ft. " + esc(r.featuring) : ""}</td></tr>
+      <tr><th>Credits</th><td>${esc(r.credits || "—")}</td></tr>
+      <tr><th>Producer / Engineer</th><td>${esc(r.producer || "—")} / ${esc(r.engineer || "—")}</td></tr>
+      <tr><th>Ready</th><td>${(r.ready_items || []).map(esc).join(", ") || "—"}</td></tr>
+      <tr><th>Links</th><td>${[r.link_demo, r.link_cover, r.link_video].filter(Boolean)
+        .map(l => `<a href="${esc(l)}" target="_blank" rel="noopener">${esc(l)}</a>`).join("<br>") || "—"}</td></tr>
+      <tr><th>Budget</th><td>${r.budget_amount != null ? "$" + esc(r.budget_amount) + " — " : ""}${esc(r.budget_purpose || "")}</td></tr>
+      <tr><th>Needs from CEO</th><td>${esc(r.ceo_need || "—")}</td></tr>
+      <tr><th>Agreement</th><td>${esc(r.agreement_status)}</td></tr>
+      <tr><th>Notes</th><td>${esc(r.notes || "—")}</td></tr>
+      <tr><th>Files</th><td>${(atts || []).map(a =>
+        `<a href="#" onclick="downloadAtt('${a.storage_path}');return false;">${esc(a.file_name)}</a>`).join("<br>") || "—"}</td></tr>
+    </table>
+    ${me.role === "CEO" ? `<label>Review status (CEO only)</label>
+      <div class="row"><select id="statusSel">${opts(STATUSES, r.status)}</select>
+      <button onclick="setStatus('${r.id}')">Set status</button></div>` : ""}
+  </div>`;
+  $("projectDetail").scrollIntoView({ behavior: "smooth" });
+}
+async function setStatus(id){
+  const { error } = await sb.from("submissions").update({ status: $("statusSel").value }).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  viewMsg("Status updated.", "ok"); renderProjects();
+}
+
+/* ================= Daily tasks ================= */
+function todayStr(d){ return (d || new Date()).toISOString().slice(0, 10); }
+async function renderTasks(){
+  const { data, error } = await sb.from("daily_tasks").select("*")
+    .eq("owner_id", me.id).order("task_date", { ascending: false }).order("created_at");
+  if (error) { viewMsg(esc(error.message)); return; }
+  const today = todayStr();
+  const open = (data || []).filter(t => !t.done);
+  const doneToday = (data || []).filter(t => t.done && t.task_date === today);
+  const taskRow = t => `<div class="task">
+      <input type="checkbox" ${t.done ? "checked" : ""} onchange="toggleTask('${t.id}', this.checked)">
+      <span style="flex:1" class="${t.done ? "done" : ""}">${esc(t.title)}</span>
+      ${t.task_date < today && !t.done ? `<span class="carry">carried over</span>` : ""}
+      <button class="small ghost" onclick="deleteTask('${t.id}')">Delete</button></div>`;
+  $("viewBody").innerHTML = `<div class="card"><h2>My daily tasks</h2>
+    <form id="taskForm"><div class="row">
+      <input id="taskTitle" placeholder="Task title" required>
+      <button type="submit">Add task</button></div></form>
+    <h3>Open</h3>${open.length ? open.map(taskRow).join("") : `<p class="muted">Nothing open. 🎉</p>`}
+    <h3>Done today</h3>${doneToday.length ? doneToday.map(taskRow).join("") : `<p class="muted">Nothing yet.</p>`}
+  </div>`;
+  $("taskForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const { error } = await sb.from("daily_tasks")
+      .insert({ owner_id: me.id, title: $("taskTitle").value.trim(), task_date: today });
+    if (error) { viewMsg(esc(error.message)); return; }
+    renderTasks();
+  });
+}
+async function toggleTask(id, done){
+  const { error } = await sb.from("daily_tasks").update({ done }).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  renderTasks();
+}
+async function deleteTask(id){
+  await sb.from("daily_tasks").delete().eq("id", id); renderTasks();
+}
+
+/* ================= Artist workspace ================= */
+async function renderArtist(){
+  const mine = (await fetchSubmissions()).filter(r => r.owner_id === me.id);
+  const { data: content } = await sb.from("content_uploads").select("*")
+    .eq("owner_id", me.id).order("created_at", { ascending: false });
+  const { data: dates } = await sb.from("free_dates").select("*")
+    .eq("owner_id", me.id).gte("free_date", todayStr()).order("free_date");
+  $("viewBody").innerHTML = `
+  <div class="card"><h2>My projects</h2>
+    ${mine.length ? `<ul class="clean">${mine.map(r =>
+      `<li><b>${esc(r.title)}</b> — ${esc(r.stage)} <span class="pill">${esc(r.status)}</span></li>`).join("")}</ul>`
+      : `<p class="muted">No projects yet — submit your first one from “Submit project”.</p>`}</div>
+  <div class="card"><h2>Content for the label</h2>
+    <p class="muted">Upload photos or short videos for MOD's social posts, with a caption.</p>
+    <form id="contentForm">
+      <label>Caption / note</label><input id="c_caption">
+      <label>File</label><input type="file" id="c_file" required>
+      <p><button type="submit">Upload content</button></p></form>
+    ${content && content.length ? `<ul class="clean">${content.map(c =>
+      `<li>${esc(c.file_name || "file")} — ${esc(c.caption || "")}
+       <span class="muted">${esc((c.created_at || "").slice(0, 10))}</span></li>`).join("")}</ul>` : ""}
+  </div>
+  <div class="card"><h2>My free dates</h2>
+    <form id="dateForm"><div class="row">
+      <input type="date" id="d_date" required><input id="d_note" placeholder="Note (optional)"></div>
+      <p><button type="submit">Add free date</button></p></form>
+    ${dates && dates.length ? `<ul class="clean">${dates.map(d =>
+      `<li>${esc(d.free_date)} ${esc(d.note || "")}
+       <button class="small ghost" onclick="deleteDate('${d.id}')">Delete</button></li>`).join("")}</ul>`
+      : `<p class="muted">No free dates added yet.</p>`}
+  </div>`;
+  $("contentForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const f = $("c_file").files[0]; if (!f) return;
+    const path = `${me.id}/content/${Date.now()}_${f.name.replace(/[^\w.\-]+/g, "_")}`;
+    const { error } = await sb.storage.from("project-files").upload(path, f);
+    if (error) { viewMsg(esc(error.message)); return; }
+    const { error: e2 } = await sb.from("content_uploads").insert({
+      owner_id: me.id, caption: $("c_caption").value.trim(), file_name: f.name, storage_path: path });
+    if (e2) { viewMsg(esc(e2.message)); return; }
+    viewMsg("Content uploaded.", "ok"); renderArtist();
+  });
+  $("dateForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const { error } = await sb.from("free_dates").insert({
+      owner_id: me.id, free_date: $("d_date").value, note: $("d_note").value.trim() });
+    if (error) { viewMsg(esc(error.message)); return; }
+    renderArtist();
+  });
+}
+async function deleteDate(id){ await sb.from("free_dates").delete().eq("id", id); renderArtist(); }
+
+/* ================= Producer board ================= */
+async function renderProducer(){
+  const rows = await fetchSubmissions();
+  const { data: notes } = await sb.from("progress_notes").select("*").order("created_at", { ascending: false });
+  const notesBy = {};
+  (notes || []).forEach(n => { (notesBy[n.submission_id] = notesBy[n.submission_id] || []).push(n); });
+  $("viewBody").innerHTML = `<div class="card"><h2>Production board</h2>
+    ${rows.length ? rows.map(r => `<div style="border-bottom:1px solid var(--line);padding:10px 0">
+      <b>${esc(r.title)}</b> — ${esc(r.artist)} <span class="muted">(${esc(r.project_type)})</span><br>
+      <div class="row" style="margin-top:6px">
+        <select id="stage_${r.id}">${opts(STAGES, r.stage)}</select>
+        <button class="small" onclick="setStage('${r.id}')">Update stage</button>
+      </div>
+      ${(notesBy[r.id] || []).slice(0, 3).map(n =>
+        `<div class="muted">• ${esc(n.note)} <span>(${esc((n.created_at || "").slice(0, 10))})</span></div>`).join("")}
+      <div class="row" style="margin-top:6px">
+        <input id="note_${r.id}" placeholder="Add a progress note">
+        <button class="small ghost" onclick="addNote('${r.id}')">Add note</button>
+      </div></div>`).join("")
+    : `<p class="muted">No projects yet.</p>`}</div>`;
+}
+async function setStage(id){
+  const { error } = await sb.from("submissions").update({ stage: $("stage_" + id).value }).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  viewMsg("Stage updated.", "ok"); renderProducer();
+}
+async function addNote(id){
+  const note = $("note_" + id).value.trim(); if (!note) return;
+  const { error } = await sb.from("progress_notes").insert({ submission_id: id, author_id: me.id, note });
+  if (error) { viewMsg(esc(error.message)); return; }
+  renderProducer();
+}
+
+/* ================= Engineer masters ================= */
+async function renderEngineer(){
+  const rows = await fetchSubmissions();
+  const { data: ms } = await sb.from("master_statuses").select("*");
+  const byId = {}; (ms || []).forEach(m => byId[m.submission_id] = m);
+  const chk = (id, field, label, on) =>
+    `<label style="display:inline-flex;gap:6px;align-items:center;margin-right:14px;color:var(--cream)">
+     <input type="checkbox" style="width:auto" ${on ? "checked" : ""}
+       onchange="setMaster('${id}','${field}',this.checked)"> ${label}</label>`;
+  $("viewBody").innerHTML = `<div class="card"><h2>Masters</h2>
+    ${rows.length ? rows.map(r => { const m = byId[r.id] || {}; return `
+      <div style="border-bottom:1px solid var(--line);padding:10px 0">
+        <b>${esc(r.title)}</b> — ${esc(r.artist)} <span class="muted">stage: ${esc(r.stage)}</span><br>
+        ${chk(r.id, "delivered", "Delivered", m.delivered)}
+        ${chk(r.id, "saved_in_portal", "Saved in portal", m.saved_in_portal)}
+        ${chk(r.id, "backup_saved", "Backup saved", m.backup_saved)}
+      </div>`; }).join("")
+    : `<p class="muted">No projects yet.</p>`}</div>`;
+}
+async function setMaster(id, field, val){
+  const { error } = await sb.from("master_statuses")
+    .upsert({ submission_id: id, updated_by: me.id, [field]: val }, { onConflict: "submission_id" });
+  if (error) { viewMsg(esc(error.message)); return; }
+  renderEngineer();
+}
+
+/* ================= COO bookings ================= */
+async function renderCoo(){
+  const { data, error } = await sb.from("booking_enquiries").select("*")
+    .order("created_at", { ascending: false });
+  if (error) { viewMsg(esc(error.message)); return; }
+  const rows = data || [];
+  $("viewBody").innerHTML = `
+  <div class="card"><h2>Add a booking enquiry</h2>
+    <form id="enqForm">
+      <div class="row">
+        <div><label>Who is asking *</label><input id="e_req" required></div>
+        <div><label>Artist wanted</label><input id="e_artist"></div>
+      </div>
+      <div class="row">
+        <div><label>Event</label><input id="e_event"></div>
+        <div><label>Event date</label><input type="date" id="e_date"></div>
+      </div>
+      <label>Contact info</label><input id="e_contact">
+      <label>Details</label><textarea id="e_details"></textarea>
+      <p><button type="submit">Add enquiry</button></p>
+    </form></div>
+  <div class="card"><h2>Booking enquiries</h2>
+    ${rows.length ? `<table><tr><th>Who</th><th>Artist / Event</th><th>Date</th><th>Contact</th><th>Decision</th>${me.role === "CEO" ? "<th>CEO decision</th>" : ""}</tr>
+    ${rows.map(r => `<tr><td><b>${esc(r.requester)}</b><br><span class="muted">${esc(r.details || "")}</span></td>
+      <td>${esc(r.artist || "")}<br>${esc(r.event_name || "")}</td><td>${esc(r.event_date || "—")}</td>
+      <td>${esc(r.contact || "")}</td><td><span class="pill">${esc(r.decision)}</span></td>
+      ${me.role === "CEO" ? `<td><select id="dec_${r.id}">${opts(["Waiting","Yes","No"], r.decision)}</select>
+        <button class="small" onclick="setDecision('${r.id}')">Set</button></td>` : ""}
+    </tr>`).join("")}</table>` : `<p class="muted">No enquiries yet.</p>`}</div>`;
+  $("enqForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const { error } = await sb.from("booking_enquiries").insert({
+      created_by: me.id, requester: $("e_req").value.trim(), artist: $("e_artist").value.trim(),
+      event_name: $("e_event").value.trim(), event_date: $("e_date").value || null,
+      contact: $("e_contact").value.trim(), details: $("e_details").value });
+    if (error) { viewMsg(esc(error.message)); return; }
+    viewMsg("Enquiry added — waiting for the CEO's decision.", "ok"); renderCoo();
+  });
+}
+async function setDecision(id){
+  const { error } = await sb.from("booking_enquiries").update({ decision: $("dec_" + id).value }).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  viewMsg("Decision saved.", "ok"); renderCoo();
+}
+
+/* ================= CEO: accounts ================= */
+async function renderAccounts(){
+  const { data, error } = await sb.from("profiles").select("*").order("created_at");
+  if (error) { viewMsg(esc(error.message)); return; }
+  const rows = data || [];
+  const rowHtml = p => `<tr>
+      <td><b>${esc(p.name || "")}</b><br><span class="muted">${esc(p.email)}</span></td>
+      <td><select id="role_${p.id}">${opts(ROLES, p.role)}</select></td>
+      <td>${p.approved ? `<span class="pill">Approved</span>` : `<span class="pill dim">Pending</span>`}</td>
+      <td style="white-space:nowrap">
+        ${p.approved
+          ? `<button class="small ghost" onclick="saveAccount('${p.id}', false)">Save role</button>`
+          : `<button class="small" onclick="saveAccount('${p.id}', true)">Approve</button>`}
+        ${p.id !== me.id ? `<button class="small ghost" onclick="deleteAccount('${p.id}')">Remove</button>` : ""}
+      </td></tr>`;
+  $("viewBody").innerHTML = `<div class="card"><h2>Team accounts</h2>
+    <p class="muted">Approve new accounts and confirm each person's role. Only approved accounts can use the portal.</p>
+    <table><tr><th>Person</th><th>Role</th><th>Status</th><th></th></tr>
+    ${rows.map(rowHtml).join("")}</table></div>`;
+}
+async function saveAccount(id, approve){
+  const patch = { role: $("role_" + id).value };
+  if (approve) patch.approved = true;
+  const { error } = await sb.from("profiles").update(patch).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  viewMsg("Account saved.", "ok"); renderAccounts();
+}
+async function deleteAccount(id){
+  if (!confirm("Remove this account's portal profile? (Their login email is also removed from the team list view.)")) return;
+  const { error } = await sb.from("profiles").delete().eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  renderAccounts();
+}
+
+/* ================= CEO dashboard ================= */
+async function renderDashboard(){
+  const subs = await fetchSubmissions();
+  const byStatus = {}; STATUSES.forEach(s => byStatus[s] = 0);
+  subs.forEach(r => byStatus[r.status] = (byStatus[r.status] || 0) + 1);
+  const { data: ms } = await sb.from("master_statuses").select("*");
+  const mastersDone = (ms || []).filter(m => m.delivered).length;
+  const backupsDone = (ms || []).filter(m => m.backup_saved).length;
+  const { data: enq } = await sb.from("booking_enquiries").select("*").eq("decision", "Waiting");
+  const { data: pending } = await sb.from("profiles").select("*").eq("approved", false);
+  const { data: content } = await sb.from("content_uploads").select("*, profiles:owner_id(name)")
+    .order("created_at", { ascending: false }).limit(10);
+  const { data: tasks } = await sb.from("daily_tasks").select("*, profiles:owner_id(name)")
+    .or(`task_date.eq.${todayStr()},done.eq.false`).order("task_date");
+  const prodCount = {}; STAGES.forEach(s => prodCount[s] = 0);
+  subs.forEach(r => prodCount[r.stage] = (prodCount[r.stage] || 0) + 1);
+  $("viewBody").innerHTML = `
+  <div class="card"><h2>CEO dashboard</h2>
+    <div>
+      <span class="stat"><b>${subs.length}</b>Projects</span>
+      <span class="stat"><b>${mastersDone}</b>Masters delivered</span>
+      <span class="stat"><b>${backupsDone}</b>Backups saved</span>
+      <span class="stat"><b>${(enq || []).length}</b>Enquiries waiting</span>
+      <span class="stat"><b>${(pending || []).length}</b>Accounts pending</span>
+    </div>
+    <h3>Projects by status</h3>
+    <p>${STATUSES.map(s => `${esc(s)}: <b>${byStatus[s] || 0}</b>`).join(" · ")}</p>
+    <h3>Production summary</h3>
+    <p>${STAGES.map(s => `${esc(s)}: <b>${prodCount[s] || 0}</b>`).join(" · ")}</p>
+  </div>
+  ${(pending || []).length ? `<div class="card"><h3>Accounts waiting for approval</h3>
+    <ul class="clean">${pending.map(p => `<li>${esc(p.name || "")} — ${esc(p.email)} (asked for: ${esc(p.role)})
+      <button class="small" onclick="openTab('accounts')">Review</button></li>`).join("")}</ul></div>` : ""}
+  ${(enq || []).length ? `<div class="card"><h3>Booking enquiries waiting for your decision</h3>
+    <ul class="clean">${enq.map(r => `<li><b>${esc(r.requester)}</b> — ${esc(r.artist || "")} · ${esc(r.event_name || "")} (${esc(r.event_date || "no date")})
+      <button class="small" onclick="quickDecision('${r.id}','Yes')">Yes</button>
+      <button class="small ghost" onclick="quickDecision('${r.id}','No')">No</button></li>`).join("")}</ul></div>` : ""}
+  <div class="card"><h3>Latest artist content</h3>
+    ${content && content.length ? `<ul class="clean">${content.map(c =>
+      `<li>${esc(c.file_name || "file")} — ${esc(c.caption || "")}
+       <span class="muted">by ${esc((c.profiles && c.profiles.name) || "")}, ${esc((c.created_at || "").slice(0, 10))}</span></li>`).join("")}</ul>`
+      : `<p class="muted">No content uploaded yet.</p>`}</div>
+  <div class="card"><h3>Team daily tasks</h3>
+    ${tasks && tasks.length ? `<ul class="clean">${tasks.map(t =>
+      `<li>${t.done ? "✅" : "⬜"} ${esc(t.title)}
+       <span class="muted">— ${esc((t.profiles && t.profiles.name) || "")}, ${esc(t.task_date)}${t.task_date < todayStr() && !t.done ? " · carried over" : ""}</span></li>`).join("")}</ul>`
+      : `<p class="muted">No tasks yet.</p>`}</div>`;
+}
+async function quickDecision(id, decision){
+  const { error } = await sb.from("booking_enquiries").update({ decision }).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  renderDashboard();
+}
+
+/* ================= Boot ================= */
+if (!configured) {
+  $("notConfigured").classList.remove("hidden");
+  show("authView");
+} else {
+  sb.auth.onAuthStateChange(() => loadMe());
+  loadMe();
+}
+</script>
+</body>
+</html>
