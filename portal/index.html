@@ -127,6 +127,24 @@
     </div>
   </section>
 
+  <!-- ============ SET NEW PASSWORD (recovery) ============ -->
+  <section id="recoveryView" class="center hidden">
+    <div class="card">
+      <h1>Set a new password</h1>
+      <p class="muted">You opened a password-reset link. Choose a new password for your portal account.</p>
+      <div id="recMsg"></div>
+      <form id="recoveryForm">
+        <label>New password
+          <input type="password" id="recPassword" required minlength="6" autocomplete="new-password">
+        </label>
+        <label>Type it again
+          <input type="password" id="recPassword2" required minlength="6" autocomplete="new-password">
+        </label>
+        <p><button type="submit" class="gold" style="width:100%">Save new password</button></p>
+      </form>
+    </div>
+  </section>
+
   <!-- ============ PENDING ============ -->
   <section id="pendingView" class="center hidden">
     <div class="card">
@@ -173,7 +191,7 @@ let currentTab = "submit";
 
 /* ================= Auth ================= */
 function show(view){
-  ["authView","pendingView","appView"].forEach(v => $(v).classList.toggle("hidden", v !== view));
+  ["authView","pendingView","appView","recoveryView"].forEach(v => $(v).classList.toggle("hidden", v !== view));
 }
 function authMsg(html, cls){ $("authMsg").innerHTML = html ? `<div class="msg ${cls||"err"}">${html}</div>` : ""; }
 function viewMsg(html, cls){ $("viewMsg").innerHTML = html ? `<div class="msg ${cls||"err"}">${html}</div>` : ""; }
@@ -717,11 +735,28 @@ async function quickDecision(id, decision){
 }
 
 /* ================= Boot ================= */
+let recoveryMode = false;
+function recMsg(t, cls){ $("recMsg").innerHTML = t ? `<div class="notice ${cls || "err"}">${t}</div>` : ""; }
+if (configured) {
+  $("recoveryForm").addEventListener("submit", async e => {
+    e.preventDefault(); recMsg("");
+    const p1 = $("recPassword").value, p2 = $("recPassword2").value;
+    if (p1 !== p2) { recMsg("The two passwords do not match. Type them again."); return; }
+    const { error } = await sb.auth.updateUser({ password: p1 });
+    if (error) { recMsg(esc(error.message)); return; }
+    recoveryMode = false;
+    recMsg("Password saved. Taking you into the portal…", "ok");
+    setTimeout(() => loadMe(), 800);
+  });
+}
 if (!configured) {
   $("notConfigured").classList.remove("hidden");
   show("authView");
 } else {
-  sb.auth.onAuthStateChange(() => loadMe());
+  sb.auth.onAuthStateChange((event) => {
+    if (event === "PASSWORD_RECOVERY") { recoveryMode = true; show("recoveryView"); return; }
+    if (!recoveryMode) loadMe();
+  });
   loadMe();
 }
 </script>
