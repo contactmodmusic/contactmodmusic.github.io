@@ -792,27 +792,48 @@ const NOTICE_KINDS = {
   message: "✉️ Message to the label"
 };
 const CONSENT_TEXT = "I give MOD Music Label Ltd my permission to upload, release and promote this content on the label's platforms.";
+let roomFilter = "all";
+function setRoomFilter(f){ roomFilter = f; renderRoom(); }
 
 async function renderRoom(){
-  const mine = (await fetchSubmissions()).filter(r => r.owner_id === me.id);
+  const all = (await fetchSubmissions()).filter(r => r.owner_id === me.id);
+  window._mySubs = all;
   const { data: notices } = await sb.from("artist_notices").select("*")
     .eq("artist_id", me.id).order("created_at", { ascending: false }).limit(10);
   const stagePct = st => Math.round((STAGES.indexOf(st) / (STAGES.length - 1)) * 100);
+  const isAudio = r => ["Single","Album/EP"].includes(r.project_type);
+  const filters = [["all","All songs"],["progress","In progress"],["released","Released (old)"],
+                   ["audio","Audio"],["video","Video"]];
+  const mine = all.filter(r =>
+    roomFilter === "all" ? true :
+    roomFilter === "progress" ? r.stage !== "Released" :
+    roomFilter === "released" ? r.stage === "Released" :
+    roomFilter === "audio" ? isAudio(r) :
+    roomFilter === "video" ? r.project_type === "Music Video" : true);
   $("viewBody").innerHTML = `
   <div class="card"><h2>My room</h2>
     <p class="muted">Welcome, ${esc(me.name || "")}. This is your private room at MOD —
-    only you and the label team see what is here.</p></div>
+    you see the same live project the team is working on. When the team moves
+    your song, you see it move here. Only you and the label team see this room.</p>
+    <p>
+      <button class="small" onclick="openTab('submit')">➕ Send a project</button>
+      <button class="small ghost" onclick="openTab('artist')">📅 My dates &amp; uploads</button>
+      <button class="small ghost" onclick="document.getElementById('tellLabel').scrollIntoView()">✉️ Ask the label</button>
+    </p></div>
   <div class="card"><h2>My songs &amp; progress</h2>
+    <p>${filters.map(([k, l]) =>
+      `<button class="small ${roomFilter === k ? "" : "ghost"}" onclick="setRoomFilter('${k}')">${l}</button>`).join(" ")}</p>
     ${mine.length ? mine.map(r => `
       <div style="margin-bottom:14px"><b>${esc(r.title)}</b>
-        <span class="pill">${esc(r.status)}</span><br>
+        <span class="pill">${esc(r.status)}</span>
+        <button class="small ghost" onclick="openRoomProject('${r.id}')">Open</button><br>
         <span class="muted">${esc(r.project_type)} · Stage: <b>${esc(r.stage)}</b>${r.target_date ? " · Target: " + esc(r.target_date) : ""}</span>
         <div class="bar"><i style="width:${stagePct(r.stage)}%"></i></div>
         <span class="muted">${stagePct(r.stage)}% — Idea → Writing → Recording → Mixing → Mastering → Ready → Released</span>
       </div>`).join("")
-      : `<p class="muted">No songs yet. When you have one, use “Send a project” or tell the label below.</p>`}
+      : `<p class="muted">Nothing in this view yet.</p>`}
   </div>
-  <div class="card"><h2>Tell the label</h2>
+  <div class="card" id="tellLabel"><h2>Tell the label</h2>
     <form id="noticeForm">
       <label>What is this about?</label>
       <select id="n_kind">
@@ -820,7 +841,7 @@ async function renderRoom(){
       </select>
       <label>About which song? (optional)</label>
       <select id="n_sub"><option value="">— General —</option>
-        ${mine.map(r => `<option value="${r.id}">${esc(r.title)}</option>`).join("")}</select>
+        ${all.map(r => `<option value="${r.id}">${esc(r.title)}</option>`).join("")}</select>
       <label>Details</label>
       <textarea id="n_body" placeholder="Date, studio, what you need…"></textarea>
       <label style="display:flex;gap:8px;align-items:flex-start;font-weight:normal">
@@ -851,6 +872,37 @@ async function renderRoom(){
     viewMsg("Sent to the label. The CEO and COO can see it now.", "ok");
     renderRoom();
   });
+}
+
+async function openRoomProject(id){
+  const r = (window._mySubs || []).find(s => s.id === id);
+  if (!r) { viewMsg("Project not found."); return; }
+  const idx = STAGES.indexOf(r.stage);
+  const { data: notes } = await sb.from("progress_notes").select("*")
+    .eq("submission_id", id).order("created_at", { ascending: false }).limit(10);
+  const { data: ms } = await sb.from("master_statuses").select("*")
+    .eq("submission_id", id).maybeSingle();
+  $("viewBody").innerHTML = `
+  <div class="card">
+    <p><button class="small ghost" onclick="renderRoom()">← Back to my room</button></p>
+    <h2>${esc(r.title)}</h2>
+    <p><span class="pill">${esc(r.status)}</span> <span class="pill dim">${esc(r.project_type)}</span>
+       <span class="pill dim">${esc(r.artist)}${r.featuring ? " ft. " + esc(r.featuring) : ""}</span></p>
+    <h3>Where your song is</h3>
+    <p>${STAGES.map((s, i) =>
+      `<span class="pill ${i <= idx ? "" : "dim"}">${i < idx ? "✓ " : i === idx ? "● " : ""}${esc(s)}</span>`).join(" → ")}</p>
+    <table>
+      <tr><th>Target date</th><td>${esc(r.target_date || "—")}</td></tr>
+      <tr><th>Ready so far</th><td>${(r.ready_items || []).map(esc).join(", ") || "—"}</td></tr>
+      <tr><th>Master delivered</th><td>${ms ? (ms.delivered ? "Yes ✅" : "Not yet") : "Not yet"}</td></tr>
+      <tr><th>Producer / Engineer</th><td>${esc(r.producer || "—")} / ${esc(r.engineer || "—")}</td></tr>
+    </table>
+  </div>
+  <div class="card"><h3>Updates from the team</h3>
+    ${notes && notes.length ? `<ul class="clean">${notes.map(n =>
+      `<li>${esc(n.note)} <span class="muted">${esc((n.created_at || "").slice(0, 10))}</span></li>`).join("")}</ul>`
+      : `<p class="muted">No updates yet — when the team posts progress on this song, it appears here.</p>`}
+  </div>`;
 }
 
 /* ================= COO: team overview ================= */
