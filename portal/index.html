@@ -14,7 +14,7 @@
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--cream);
     font-family:"Segoe UI",system-ui,-apple-system,sans-serif;line-height:1.5}
-  h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:600;margin:.2em 0 .5em}
+  h1,h2,h3{font-family:Georgia,"Times New Roman",erif;font-weight:600;margin:.2em 0 .5em}
   h1{font-size:1.7rem} h2{font-size:1.3rem;color:var(--gold)} h3{font-size:1.05rem}
   a{color:var(--gold)}
   .wrap{max-width:960px;margin:0 auto;padding:20px 16px 60px}
@@ -753,11 +753,15 @@ if (!configured) {
   $("notConfigured").classList.remove("hidden");
   show("authView");
 } else {
+  // If this page was opened from a password-reset email link, the URL hash
+  // carries type=recovery. Lock into recovery mode BEFORE any session check,
+  // so the dashboard can never flash over the "Set a new password" screen.
+  if (location.hash.includes("type=recovery")) { recoveryMode = true; show("recoveryView"); }
   sb.auth.onAuthStateChange((event) => {
     if (event === "PASSWORD_RECOVERY") { recoveryMode = true; show("recoveryView"); return; }
     if (!recoveryMode) loadMe();
   });
-  loadMe();
+  if (!recoveryMode) loadMe();
 }
 </script>
 </body>
