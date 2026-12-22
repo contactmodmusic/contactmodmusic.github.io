@@ -4,7 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>MOD Music Label — Team Portal</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#12100c">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MOD Portal">
 <style>
   :root{
     --bg:#12100c; --bg2:#1a1712; --card:#1e1a14; --line:#3a332a;
@@ -14,7 +21,7 @@
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--cream);
     font-family:"Segoe UI",system-ui,-apple-system,sans-serif;line-height:1.5}
-  h1,h2,h3{font-family:Georgia,"Times New Roman",erif;font-weight:600;margin:.2em 0 .5em}
+  h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:600;margin:.2em 0 .5em}
   h1{font-size:1.7rem} h2{font-size:1.3rem;color:var(--gold)} h3{font-size:1.05rem}
   a{color:var(--gold)}
   .wrap{max-width:960px;margin:0 auto;padding:20px 16px 60px}
@@ -39,9 +46,14 @@
   button.ghost,.btn.ghost{background:transparent;color:var(--gold);border:1px solid var(--gold)}
   button.small{padding:5px 10px;font-size:.82rem}
   button:disabled{opacity:.5;cursor:not-allowed}
-  nav.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 4px}
+  nav.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
   nav.tabs button{background:var(--bg2);color:var(--cream-dim);border:1px solid var(--line)}
   nav.tabs button.active{background:var(--gold);color:#171410}
+  .contents{position:sticky;top:57px;z-index:9;background:var(--bg);padding:10px 0 6px;border-bottom:1px solid var(--line)}
+  .contents-label{font-family:Georgia,serif;color:var(--gold);font-size:.8rem;letter-spacing:.14em;text-transform:uppercase}
+  .install-hint{display:flex;gap:10px;align-items:center;justify-content:space-between;
+    background:#262019;border:1px solid var(--gold);border-radius:8px;padding:10px 14px;margin:12px 0;font-size:.92rem}
+  .install-hint button{flex:none}
   .msg{padding:12px 14px;border-radius:8px;margin:12px 0;font-size:.95rem}
   .msg.err{background:#3a1f1a;border:1px solid var(--red);color:#f0c4bb}
   .msg.ok{background:#22301d;border:1px solid var(--green);color:#cfe3c2}
@@ -158,7 +170,15 @@
 
   <!-- ============ APP ============ -->
   <section id="appView" class="hidden">
-    <nav class="tabs" id="tabs"></nav>
+    <div class="contents">
+      <span class="contents-label">Contents</span>
+      <nav class="tabs" id="tabs"></nav>
+    </div>
+    <div class="install-hint" id="installHint">
+      <span>📲 <b>Use it like an app:</b> open your browser menu and tap
+      <b>“Add to Home Screen”</b> — the MOD Portal becomes an icon on your phone.</span>
+      <button class="small ghost" onclick="dismissInstallHint()">Hide</button>
+    </div>
     <div id="viewMsg"></div>
     <div id="viewBody"></div>
   </section>
@@ -465,6 +485,7 @@ async function renderTasks(){
       <input type="checkbox" ${t.done ? "checked" : ""} onchange="toggleTask('${t.id}', this.checked)">
       <span style="flex:1" class="${t.done ? "done" : ""}">${esc(t.title)}</span>
       ${t.task_date < today && !t.done ? `<span class="carry">carried over</span>` : ""}
+      <button class="small ghost" onclick="editTaskTitle('${t.id}')">Edit</button>
       <button class="small ghost" onclick="deleteTask('${t.id}')">Delete</button></div>`;
   $("viewBody").innerHTML = `<div class="card"><h2>My daily tasks</h2>
     <form id="taskForm"><div class="row">
@@ -488,6 +509,17 @@ async function toggleTask(id, done){
 }
 async function deleteTask(id){
   await sb.from("daily_tasks").delete().eq("id", id); renderTasks();
+}
+async function editTaskTitle(id){
+  const { data } = await sb.from("daily_tasks").select("title").eq("id", id).single();
+  if (!data) { viewMsg("That task could not be found."); return; }
+  const next = prompt("Edit task title:", data.title);
+  if (next === null) return;
+  const title = next.trim();
+  if (!title) { viewMsg("A task needs a title."); return; }
+  const { error } = await sb.from("daily_tasks").update({ title }).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  renderTasks();
 }
 
 /* ================= Artist workspace ================= */
@@ -763,6 +795,23 @@ if (!configured) {
   });
   if (!recoveryMode) loadMe();
 }
+</script>
+<script>
+/* Step 1 (2026-12-22): installable app — service worker + install hint. */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  });
+}
+function dismissInstallHint(){
+  try { localStorage.setItem("modInstallHintHidden", "1"); } catch (e) {}
+  const el = document.getElementById("installHint");
+  if (el) el.classList.add("hidden");
+}
+try {
+  if (localStorage.getItem("modInstallHintHidden") === "1" ||
+      window.matchMedia("(display-mode: standalone)").matches) dismissInstallHint();
+} catch (e) {}
 </script>
 </body>
 </html>
