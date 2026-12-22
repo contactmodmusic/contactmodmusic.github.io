@@ -271,6 +271,7 @@ function buildTabs(){
   if (me.role === "CEO") tabs.push(
     ["dashboard","CEO dashboard"],["producer","Production"],
     ["engineer","Masters"],["coo","Bookings"],["accounts","Accounts"]);
+  tabs.push(["account","My account"]);
   $("tabs").innerHTML = tabs.map(([k,l]) =>
     `<button data-tab="${k}" class="${k===currentTab?"active":""}">${l}</button>`).join("");
   $("tabs").querySelectorAll("button").forEach(b =>
@@ -283,7 +284,8 @@ function openTab(tab){
     b.classList.toggle("active", b.dataset.tab === tab));
   ({ submit: renderSubmit, projects: renderProjects, tasks: renderTasks,
      artist: renderArtist, producer: renderProducer, engineer: renderEngineer,
-     coo: renderCoo, dashboard: renderDashboard, accounts: renderAccounts }[tab] || renderSubmit)();
+     coo: renderCoo, dashboard: renderDashboard, accounts: renderAccounts,
+     account: renderAccount }[tab] || renderSubmit)();
 }
 
 const opts = (list, val) => list.map(o =>
@@ -764,6 +766,72 @@ async function quickDecision(id, decision){
   const { error } = await sb.from("booking_enquiries").update({ decision }).eq("id", id);
   if (error) { viewMsg(esc(error.message)); return; }
   renderDashboard();
+}
+
+/* ================= My account (name / email / password) ================= */
+async function renderAccount(){
+  const { data: userData } = await sb.auth.getUser();
+  const authEmail = (userData && userData.user && userData.user.email) || me.email || "";
+  $("viewBody").innerHTML = `
+  <div class="card">
+    <h2>My account</h2>
+    <p class="muted">Signed in as <b>${esc(me.name || "")}</b> · ${esc(me.role)}<br>
+    Email: <b>${esc(authEmail)}</b></p>
+  </div>
+  <div class="card">
+    <h3>Change my name</h3>
+    <form id="accNameForm">
+      <label>Full name</label>
+      <input type="text" id="accName" value="${esc(me.name || "")}" required autocomplete="name">
+      <p><button type="submit">Save name</button></p>
+    </form>
+  </div>
+  <div class="card">
+    <h3>Change my email</h3>
+    <form id="accEmailForm">
+      <label>New email</label>
+      <input type="email" id="accEmail" value="${esc(authEmail)}" required autocomplete="email">
+      <p class="muted">For safety, a confirmation link is sent to the NEW email.
+      The change finishes only when that link is tapped.</p>
+      <p><button type="submit">Change email</button></p>
+    </form>
+  </div>
+  <div class="card">
+    <h3>Change my password</h3>
+    <form id="accPassForm">
+      <label>New password (at least 8 characters)</label>
+      <input type="password" id="accPass1" minlength="8" required autocomplete="new-password">
+      <label>Type it again</label>
+      <input type="password" id="accPass2" minlength="8" required autocomplete="new-password">
+      <p><button type="submit">Save new password</button></p>
+    </form>
+  </div>`;
+  $("accNameForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const name = $("accName").value.trim();
+    if (!name) { viewMsg("A name is needed."); return; }
+    const { error } = await sb.from("profiles").update({ name }).eq("id", me.id);
+    if (error) { viewMsg(esc(error.message)); return; }
+    me.name = name;
+    viewMsg("Name saved.", "ok"); renderAccount();
+  });
+  $("accEmailForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const email = $("accEmail").value.trim();
+    const { error } = await sb.auth.updateUser({ email });
+    if (error) { viewMsg(esc(error.message)); return; }
+    await sb.from("profiles").update({ email }).eq("id", me.id);
+    viewMsg("Check the NEW email inbox and tap the confirmation link to finish the change.", "ok");
+  });
+  $("accPassForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const p1 = $("accPass1").value, p2 = $("accPass2").value;
+    if (p1 !== p2) { viewMsg("The two passwords do not match. Type them again."); return; }
+    const { error } = await sb.auth.updateUser({ password: p1 });
+    if (error) { viewMsg(esc(error.message)); return; }
+    viewMsg("Password changed. Use this new password on all your devices.", "ok");
+    $("accPassForm").reset();
+  });
 }
 
 /* ================= Boot ================= */
