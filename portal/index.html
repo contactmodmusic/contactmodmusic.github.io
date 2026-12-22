@@ -180,7 +180,7 @@
       <nav class="tabs" id="tabs"></nav>
     </div>
     <div class="install-hint" id="installHint">
-      <span>📲 <b>Use it like an app:</b> open your browser menu and tap
+      <span id="installHintText">📲 <b>Use it like an app:</b> open your browser menu and tap
       <b>“Add to Home Screen”</b> — the MOD Portal becomes an icon on your phone.</span>
       <button class="small ghost" onclick="dismissInstallHint()">Hide</button>
     </div>
@@ -1073,6 +1073,26 @@ try {
   if (localStorage.getItem("modInstallHintHidden") === "1" ||
       window.matchMedia("(display-mode: standalone)").matches) dismissInstallHint();
 } catch (e) {}
+// Smart install hint: the words change to match the visitor's exact situation.
+(function(){
+  const t = document.getElementById("installHintText");
+  if (!t) return;
+  const ua = navigator.userAgent || "";
+  const inApp = /Instagram|FBAN|FBAV|FB_IAB|Messenger/i.test(ua);
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  if (inApp) {
+    t.innerHTML = "⚠️ <b>You are inside Instagram — there is NO save button here.</b> " +
+      "Tap <b>⋯</b> at the top right → <b>“Open in external browser”</b>. " +
+      "When the portal opens in your real browser, come back to this note.";
+  } else if (isIOS) {
+    t.innerHTML = "📲 <b>Save the portal as an app:</b> tap <b>Share</b> — the square with an ↑ " +
+      "at the <b>bottom</b> of Safari → scroll → <b>“Add to Home Screen”</b> → <b>Add</b>.";
+  } else if (isAndroid) {
+    t.innerHTML = "📲 <b>Save the portal as an app:</b> tap <b>⋮</b> at the <b>top right</b> of Chrome → " +
+      "<b>“Add to Home screen”</b> → <b>Add</b>.";
+  }
+})();
 </script>
 </body>
 </html>
