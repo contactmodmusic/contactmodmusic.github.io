@@ -54,6 +54,8 @@
   .install-hint{display:flex;gap:10px;align-items:center;justify-content:space-between;
     background:#262019;border:1px solid var(--gold);border-radius:8px;padding:10px 14px;margin:12px 0;font-size:.92rem}
   .install-hint button{flex:none}
+  .bar{height:10px;background:var(--bg);border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:6px 0 2px}
+  .bar i{display:block;height:100%;background:var(--gold)}
   .msg{padding:12px 14px;border-radius:8px;margin:12px 0;font-size:.95rem}
   .msg.err{background:#3a1f1a;border:1px solid var(--red);color:#f0c4bb}
   .msg.ok{background:#22301d;border:1px solid var(--green);color:#cfe3c2}
@@ -119,16 +121,17 @@
         <input type="email" id="regEmail" required autocomplete="email">
         <label>Password</label>
         <input type="password" id="regPassword" required minlength="8" autocomplete="new-password">
-        <label>Your administration role at MOD</label>
+        <label>Your role at MOD</label>
         <select id="regRole">
           <option value="CEO">CEO</option>
           <option value="COO">COO</option>
           <option value="Producer">Executive Producer</option>
           <option value="Engineer">Audio Engineer</option>
+          <option value="Artist">Artist</option>
         </select>
-        <p class="muted"><b>Administration only.</b> This portal is only for the
-          MOD administration team — CEO, COO, Executive Producer and Audio
-          Engineer. Artist accounts are not accepted. Your account starts as
+        <p class="muted">This portal is for the MOD team and MOD artists.
+          Artists get their own room: their projects, their progress, and a
+          direct line to the label. Your account starts as
           <b>pending</b>: the CEO approves every account and confirms each role
           before you can use the portal.
           (The very first account created becomes the CEO account.)</p>
@@ -203,7 +206,7 @@ const TYPES = ["Single","Album/EP","Music Video","Event/Show","Other"];
 const STAGES = ["Idea","Writing","Recording","Mixing","Mastering","Ready to release","Released"];
 const READY = ["Final master","Cover art","Lyrics","Music video","Photos"];
 const STATUSES = ["New","In review","Approved","Changes needed","Done"];
-const ROLES = ["CEO","COO","Producer","Engineer"]; // administration only (Diave, 2026-12-20)
+const ROLES = ["CEO","COO","Producer","Engineer","Artist"]; // artists added with walled rooms (Diave, 2026-12-22)
 const AGREEMENTS = ["Signed","Not signed yet","No agreement needed"];
 
 let me = null;        // my profile row
@@ -256,6 +259,7 @@ async function loadMe(){
 }
 
 function defaultTab(){
+  if (me.role === "Artist") return "room";
   if (me.role === "CEO") return "dashboard";
   if (me.role === "Producer") return "producer";
   if (me.role === "Engineer") return "engineer";
@@ -264,13 +268,20 @@ function defaultTab(){
 }
 
 function buildTabs(){
-  const tabs = [["submit","Submit project"],["projects","Projects"],["tasks","Daily tasks"]];
-  if (me.role === "Producer") tabs.push(["producer","Production board"]);
-  if (me.role === "Engineer") tabs.push(["engineer","Masters"]);
-  if (me.role === "COO") tabs.push(["coo","Bookings"]);
-  if (me.role === "CEO") tabs.push(
-    ["dashboard","CEO dashboard"],["producer","Production"],
-    ["engineer","Masters"],["coo","Bookings"],["accounts","Accounts"]);
+  let tabs;
+  if (me.role === "Artist") {
+    tabs = [["room","My room"],["submit","Send a project"],["projects","My projects"],
+            ["artist","Uploads & dates"]];
+  } else {
+    tabs = [["submit","Submit project"],["projects","Projects"],["tasks","Daily tasks"]];
+    if (me.role === "Producer") tabs.push(["producer","Production board"]);
+    if (me.role === "Engineer") tabs.push(["engineer","Masters"]);
+    if (me.role === "COO") tabs.push(["coo","Bookings"],["producer","Production"],
+      ["engineer","Masters"],["oversight","Team overview"]);
+    if (me.role === "CEO") tabs.push(
+      ["dashboard","CEO dashboard"],["producer","Production"],
+      ["engineer","Masters"],["coo","Bookings"],["accounts","Accounts"]);
+  }
   tabs.push(["account","My account"]);
   $("tabs").innerHTML = tabs.map(([k,l]) =>
     `<button data-tab="${k}" class="${k===currentTab?"active":""}">${l}</button>`).join("");
@@ -285,7 +296,7 @@ function openTab(tab){
   ({ submit: renderSubmit, projects: renderProjects, tasks: renderTasks,
      artist: renderArtist, producer: renderProducer, engineer: renderEngineer,
      coo: renderCoo, dashboard: renderDashboard, accounts: renderAccounts,
-     account: renderAccount }[tab] || renderSubmit)();
+     account: renderAccount, room: renderRoom, oversight: renderOversight }[tab] || renderSubmit)();
 }
 
 const opts = (list, val) => list.map(o =>
@@ -728,6 +739,8 @@ async function renderDashboard(){
     .order("created_at", { ascending: false }).limit(10);
   const { data: tasks } = await sb.from("daily_tasks").select("*, profiles:owner_id(name)")
     .or(`task_date.eq.${todayStr()},done.eq.false`).order("task_date");
+  const { data: notices } = await sb.from("artist_notices").select("*, profiles:artist_id(name)")
+    .order("created_at", { ascending: false }).limit(8);
   const prodCount = {}; STAGES.forEach(s => prodCount[s] = 0);
   subs.forEach(r => prodCount[r.stage] = (prodCount[r.stage] || 0) + 1);
   $("viewBody").innerHTML = `
@@ -747,6 +760,9 @@ async function renderDashboard(){
   ${(pending || []).length ? `<div class="card"><h3>Accounts waiting for approval</h3>
     <ul class="clean">${pending.map(p => `<li>${esc(p.name || "")} — ${esc(p.email)} (asked for: ${esc(p.role)})
       <button class="small" onclick="openTab('accounts')">Review</button></li>`).join("")}</ul></div>` : ""}
+  ${(notices || []).length ? `<div class="card"><h3>Artist notices</h3>
+    <ul class="clean">${notices.map(n => `<li><b>${esc(NOTICE_KINDS[n.kind] || n.kind)}</b> — ${esc((n.profiles && n.profiles.name) || "Artist")}: ${esc(n.body || "")}
+      <span class="muted">${esc((n.created_at || "").slice(0, 10))}</span></li>`).join("")}</ul></div>` : ""}
   ${(enq || []).length ? `<div class="card"><h3>Booking enquiries waiting for your decision</h3>
     <ul class="clean">${enq.map(r => `<li><b>${esc(r.requester)}</b> — ${esc(r.artist || "")} · ${esc(r.event_name || "")} (${esc(r.event_date || "no date")})
       <button class="small" onclick="quickDecision('${r.id}','Yes')">Yes</button>
@@ -766,6 +782,113 @@ async function quickDecision(id, decision){
   const { error } = await sb.from("booking_enquiries").update({ decision }).eq("id", id);
   if (error) { viewMsg(esc(error.message)); return; }
   renderDashboard();
+}
+
+/* ================= Artist room ================= */
+const NOTICE_KINDS = {
+  studio: "🎙 I am going to studio",
+  new_song: "🎵 I have a new song",
+  permission: "✅ Permission to upload & promote",
+  message: "✉️ Message to the label"
+};
+const CONSENT_TEXT = "I give MOD Music Label Ltd my permission to upload, release and promote this content on the label's platforms.";
+
+async function renderRoom(){
+  const mine = (await fetchSubmissions()).filter(r => r.owner_id === me.id);
+  const { data: notices } = await sb.from("artist_notices").select("*")
+    .eq("artist_id", me.id).order("created_at", { ascending: false }).limit(10);
+  const stagePct = st => Math.round((STAGES.indexOf(st) / (STAGES.length - 1)) * 100);
+  $("viewBody").innerHTML = `
+  <div class="card"><h2>My room</h2>
+    <p class="muted">Welcome, ${esc(me.name || "")}. This is your private room at MOD —
+    only you and the label team see what is here.</p></div>
+  <div class="card"><h2>My songs &amp; progress</h2>
+    ${mine.length ? mine.map(r => `
+      <div style="margin-bottom:14px"><b>${esc(r.title)}</b>
+        <span class="pill">${esc(r.status)}</span><br>
+        <span class="muted">${esc(r.project_type)} · Stage: <b>${esc(r.stage)}</b>${r.target_date ? " · Target: " + esc(r.target_date) : ""}</span>
+        <div class="bar"><i style="width:${stagePct(r.stage)}%"></i></div>
+        <span class="muted">${stagePct(r.stage)}% — Idea → Writing → Recording → Mixing → Mastering → Ready → Released</span>
+      </div>`).join("")
+      : `<p class="muted">No songs yet. When you have one, use “Send a project” or tell the label below.</p>`}
+  </div>
+  <div class="card"><h2>Tell the label</h2>
+    <form id="noticeForm">
+      <label>What is this about?</label>
+      <select id="n_kind">
+        ${Object.entries(NOTICE_KINDS).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}
+      </select>
+      <label>About which song? (optional)</label>
+      <select id="n_sub"><option value="">— General —</option>
+        ${mine.map(r => `<option value="${r.id}">${esc(r.title)}</option>`).join("")}</select>
+      <label>Details</label>
+      <textarea id="n_body" placeholder="Date, studio, what you need…"></textarea>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-weight:normal">
+        <input type="checkbox" id="n_consent" style="width:auto;margin-top:3px">
+        <span>${CONSENT_TEXT} <span class="muted">(tick this when you choose “Permission” above)</span></span>
+      </label>
+      <p><button type="submit">Send to the label</button></p>
+    </form>
+  </div>
+  <div class="card"><h2>What I sent</h2>
+    ${notices && notices.length ? `<ul class="clean">${notices.map(n =>
+      `<li><b>${esc(NOTICE_KINDS[n.kind] || n.kind)}</b> — ${esc(n.body || "")}
+       <span class="muted">${esc((n.created_at || "").slice(0, 10))}</span></li>`).join("")}</ul>`
+      : `<p class="muted">Nothing sent yet.</p>`}
+  </div>`;
+  $("noticeForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const kind = $("n_kind").value;
+    let body = $("n_body").value.trim();
+    if (kind === "permission") {
+      if (!$("n_consent").checked) { viewMsg("For permission, please tick the permission box so it is on record."); return; }
+      body = CONSENT_TEXT + (body ? " — " + body : "");
+    }
+    if (!body) { viewMsg("Write a few details first."); return; }
+    const { error } = await sb.from("artist_notices").insert({
+      artist_id: me.id, kind, body, submission_id: $("n_sub").value || null });
+    if (error) { viewMsg(esc(error.message)); return; }
+    viewMsg("Sent to the label. The CEO and COO can see it now.", "ok");
+    renderRoom();
+  });
+}
+
+/* ================= COO: team overview ================= */
+async function renderOversight(){
+  const subs = await fetchSubmissions();
+  const { data: profs } = await sb.from("profiles").select("id,name,role,email");
+  const names = {}; (profs || []).forEach(p => names[p.id] = p.name || p.email);
+  const { data: notices } = await sb.from("artist_notices").select("*")
+    .order("created_at", { ascending: false }).limit(15);
+  const { data: tasks } = await sb.from("daily_tasks").select("*")
+    .eq("task_date", todayStr()).order("created_at");
+  const { data: ms } = await sb.from("master_statuses").select("*");
+  const msBy = {}; (ms || []).forEach(m => msBy[m.submission_id] = m);
+  const tasksBy = {};
+  (tasks || []).forEach(t => {
+    tasksBy[t.owner_id] = tasksBy[t.owner_id] || { total: 0, done: 0 };
+    tasksBy[t.owner_id].total++; if (t.done) tasksBy[t.owner_id].done++;
+  });
+  $("viewBody").innerHTML = `
+  <div class="card"><h2>Team overview</h2>
+    <p class="muted">Everything moving at MOD, for the COO to follow up.
+    Approvals and final decisions stay with the CEO.</p></div>
+  <div class="card"><h3>All projects</h3>
+    ${subs.length ? `<table><tr><th>Title</th><th>Artist</th><th>Sent by</th><th>Stage</th><th>Status</th><th>Master</th></tr>
+    ${subs.map(r => `<tr><td><b>${esc(r.title)}</b></td><td>${esc(r.artist)}</td>
+      <td>${esc(names[r.owner_id] || r.submitter_name || "")}</td><td>${esc(r.stage)}</td>
+      <td><span class="pill">${esc(r.status)}</span></td>
+      <td>${msBy[r.id] ? (msBy[r.id].delivered ? "Delivered" : "In progress") : "—"}</td></tr>`).join("")}</table>`
+    : `<p class="muted">No projects yet.</p>`}</div>
+  <div class="card"><h3>Artist notices</h3>
+    ${notices && notices.length ? `<ul class="clean">${notices.map(n =>
+      `<li><b>${esc(NOTICE_KINDS[n.kind] || n.kind)}</b> — ${esc(names[n.artist_id] || "Artist")}: ${esc(n.body || "")}
+       <span class="muted">${esc((n.created_at || "").slice(0, 10))}</span></li>`).join("")}</ul>`
+    : `<p class="muted">No artist notices yet.</p>`}</div>
+  <div class="card"><h3>Today's team tasks</h3>
+    ${Object.keys(tasksBy).length ? `<ul class="clean">${Object.entries(tasksBy).map(([id, t]) =>
+      `<li>${esc(names[id] || "—")}: <b>${t.done}/${t.total}</b> done today</li>`).join("")}</ul>`
+    : `<p class="muted">No tasks set for today yet.</p>`}</div>`;
 }
 
 /* ================= My account (name / email / password) ================= */
