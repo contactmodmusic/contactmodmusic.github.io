@@ -119,6 +119,8 @@
         <input type="text" id="regName" required autocomplete="name">
         <label>Email</label>
         <input type="email" id="regEmail" required autocomplete="email">
+        <label>Phone number (WhatsApp) — so the label can reach you fast</label>
+        <input type="tel" id="regPhone" required autocomplete="tel" placeholder="+1 … / +250 …">
         <label>Password</label>
         <input type="password" id="regPassword" required minlength="8" autocomplete="new-password">
         <label>Your role at MOD</label>
@@ -239,7 +241,7 @@ $("registerForm").addEventListener("submit", async e => {
   if (!sb) { authMsg("Portal not configured yet — see the notice above.", "info"); return; }
   const { error } = await sb.auth.signUp({
     email: $("regEmail").value.trim(), password: $("regPassword").value,
-    options: { data: { name: $("regName").value.trim(), declared_role: $("regRole").value } } });
+    options: { data: { name: $("regName").value.trim(), declared_role: $("regRole").value, phone: $("regPhone").value.trim() } } });
   if (error) { authMsg(esc(error.message)); return; }
   authMsg("Account created. If email confirmation is on, confirm from your inbox first — then the CEO must approve your account before you can sign in.", "ok");
 });
@@ -697,7 +699,7 @@ async function renderAccounts(){
   if (error) { viewMsg(esc(error.message)); return; }
   const rows = data || [];
   const rowHtml = p => `<tr>
-      <td><b>${esc(p.name || "")}</b><br><span class="muted">${esc(p.email)}</span></td>
+      <td><b>${esc(p.name || "")}</b><br><span class="muted">${esc(p.email)}${p.phone ? "<br>📱 " + esc(p.phone) : ""}</span></td>
       <td><select id="role_${p.id}">${opts(ROLES, p.role)}</select></td>
       <td>${p.approved ? `<span class="pill">Approved</span>` : `<span class="pill dim">Pending</span>`}</td>
       <td style="white-space:nowrap">
@@ -962,6 +964,14 @@ async function renderAccount(){
     </form>
   </div>
   <div class="card">
+    <h3>My phone number (WhatsApp)</h3>
+    <form id="accPhoneForm">
+      <label>Phone number the label can reach you on</label>
+      <input type="tel" id="accPhone" value="${esc(me.phone || "")}" autocomplete="tel" placeholder="+1 … / +250 …">
+      <p><button type="submit">Save phone number</button></p>
+    </form>
+  </div>
+  <div class="card">
     <h3>Change my email</h3>
     <form id="accEmailForm">
       <label>New email</label>
@@ -981,6 +991,14 @@ async function renderAccount(){
       <p><button type="submit">Save new password</button></p>
     </form>
   </div>`;
+  $("accPhoneForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const phone = $("accPhone").value.trim();
+    const { error } = await sb.from("profiles").update({ phone }).eq("id", me.id);
+    if (error) { viewMsg(esc(error.message)); return; }
+    me.phone = phone;
+    viewMsg("Phone number saved.", "ok");
+  });
   $("accNameForm").addEventListener("submit", async e => {
     e.preventDefault();
     const name = $("accName").value.trim();
