@@ -275,10 +275,10 @@ function defaultTab(){
 function buildTabs(){
   let tabs;
   if (me.role === "Artist") {
-    tabs = [["room","My room"],["submit","Send a project"],["projects","My projects"],
+    tabs = [["room","My room"],["board","Label board"],["submit","Send a project"],["projects","My projects"],
             ["artist","Uploads & dates"],["calendar","Calendar"]];
   } else {
-    tabs = [["submit","Submit project"],["projects","Projects"],["tasks","Daily tasks"],["movement","Movement"],["calendar","Calendar"]];
+    tabs = [["submit","Submit project"],["projects","Projects"],["tasks","Daily tasks"],["movement","Movement"],["board","Label board"],["calendar","Calendar"]];
     if (me.role === "Producer") tabs.push(["producer","Production board"]);
     if (me.role === "Engineer") tabs.push(["engineer","Masters"]);
     if (me.role === "COO") tabs.push(["coo","Bookings"],["producer","Production"],
@@ -302,7 +302,8 @@ function openTab(tab){
      artist: renderArtist, producer: renderProducer, engineer: renderEngineer,
      coo: renderCoo, dashboard: renderDashboard, accounts: renderAccounts,
      account: renderAccount, room: renderRoom, oversight: renderOversight,
-     movement: renderMovement, calendar: renderCalendar }[tab] || renderSubmit)();
+     movement: renderMovement, calendar: renderCalendar,
+     board: renderLabelBoard }[tab] || renderSubmit)();
 }
 
 const opts = (list, val) => list.map(o =>
@@ -838,6 +839,33 @@ async function renderMovement(){
     </div>`; }).join("") : `<p class="muted">No projects yet.</p>`}
   </div>`;
 }
+
+/* ================= Label board: status for all, view-only (v3.3) ================= */
+let boardFilter = "all";
+async function renderLabelBoard(){
+  const { data, error } = await sb.rpc("label_board");
+  if (error) { viewMsg(esc(error.message)); return; }
+  const rows = data || [];
+  const shown = rows.filter(r => boardFilter === "all" ? true
+    : boardFilter === "released" ? r.status === "Released" : r.status !== "Released");
+  const road = status => {
+    const idx = Math.max(0, STAGES.indexOf(status));
+    return `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0">` + STAGES.map((s, i) =>
+      `<span style="font-size:11px;padding:2px 8px;border-radius:20px;border:1px solid var(--gold);${i < idx ? "background:var(--gold);color:#17150f" : i === idx ? "color:var(--gold)" : "opacity:.45"}">${i < idx ? "✓ " : i === idx ? "● " : ""}${esc(s)}</span>`).join("") + `</div>`;
+  };
+  const chip = (k, label) => `<button class="small ${boardFilter === k ? "" : "ghost"}" onclick="boardSetFilter('${k}')">${label}</button>`;
+  $("viewBody").innerHTML = `<div class="card"><h2>Label board — what's happening at MOD</h2>
+    <p class="muted">Every project in the house and where it stands. View only — the work itself stays with the team.</p>
+    <p>${chip("all", "All")} ${chip("progress", "In progress")} ${chip("released", "Released")}</p>
+    ${shown.length ? shown.map(r => `
+    <div style="border-bottom:1px solid var(--line);padding:10px 0">
+      <b>${esc(r.title)}</b> — ${esc(r.artist)} <span class="muted">(${esc(r.project_type)})</span>
+      ${r.target_date ? `<span class="muted">· target ${esc(r.target_date)}</span>` : ""}
+      ${road(r.status)}
+    </div>`).join("") : `<p class="muted">Nothing here yet.</p>`}
+  </div>`;
+}
+function boardSetFilter(k){ boardFilter = k; renderLabelBoard(); }
 
 /* ================= Calendar (v3) ================= */
 let calCursor = null, calSelected = null;
