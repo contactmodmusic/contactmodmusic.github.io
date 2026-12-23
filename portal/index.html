@@ -121,6 +121,8 @@
         <input type="email" id="regEmail" required autocomplete="email">
         <label>Phone number (WhatsApp) — so the label can reach you fast</label>
         <input type="tel" id="regPhone" required autocomplete="tel" placeholder="+1 … / +250 …">
+        <label>Your city</label>
+        <input type="text" id="regCity" autocomplete="address-level2" placeholder="Louisville / Kigali / …">
         <label>Password</label>
         <input type="password" id="regPassword" required minlength="8" autocomplete="new-password">
         <label>Your role at MOD</label>
@@ -241,7 +243,7 @@ $("registerForm").addEventListener("submit", async e => {
   if (!sb) { authMsg("Portal not configured yet — see the notice above.", "info"); return; }
   const { error } = await sb.auth.signUp({
     email: $("regEmail").value.trim(), password: $("regPassword").value,
-    options: { data: { name: $("regName").value.trim(), declared_role: $("regRole").value, phone: $("regPhone").value.trim() } } });
+    options: { data: { name: $("regName").value.trim(), declared_role: $("regRole").value, phone: $("regPhone").value.trim(), city: $("regCity").value.trim() } } });
   if (error) { authMsg(esc(error.message)); return; }
   authMsg("Account created. If email confirmation is on, confirm from your inbox first — then the CEO must approve your account before you can sign in.", "ok");
 });
@@ -273,9 +275,9 @@ function buildTabs(){
   let tabs;
   if (me.role === "Artist") {
     tabs = [["room","My room"],["submit","Send a project"],["projects","My projects"],
-            ["artist","Uploads & dates"]];
+            ["artist","Uploads & dates"],["calendar","Calendar"]];
   } else {
-    tabs = [["submit","Submit project"],["projects","Projects"],["tasks","Daily tasks"],["movement","Movement"]];
+    tabs = [["submit","Submit project"],["projects","Projects"],["tasks","Daily tasks"],["movement","Movement"],["calendar","Calendar"]];
     if (me.role === "Producer") tabs.push(["producer","Production board"]);
     if (me.role === "Engineer") tabs.push(["engineer","Masters"]);
     if (me.role === "COO") tabs.push(["coo","Bookings"],["producer","Production"],
@@ -299,7 +301,7 @@ function openTab(tab){
      artist: renderArtist, producer: renderProducer, engineer: renderEngineer,
      coo: renderCoo, dashboard: renderDashboard, accounts: renderAccounts,
      account: renderAccount, room: renderRoom, oversight: renderOversight,
-     movement: renderMovement }[tab] || renderSubmit)();
+     movement: renderMovement, calendar: renderCalendar }[tab] || renderSubmit)();
 }
 
 const opts = (list, val) => list.map(o =>
@@ -490,33 +492,132 @@ async function setStatus(id){
 
 /* ================= Daily tasks ================= */
 function todayStr(d){ return (d || new Date()).toISOString().slice(0, 10); }
+const AREAS = ["General", "Production", "Audio", "Video", "Admin", "Personal"];
+async function myProjectOptions(selected){
+  const rows = await fetchSubmissions();
+  return `<option value="">No project</option>` + rows.map(r =>
+    `<option value="${r.id}" ${r.id === selected ? "selected" : ""}>${esc(r.title)} — ${esc(r.artist)}</option>`).join("");
+}
 async function renderTasks(){
   const { data, error } = await sb.from("daily_tasks").select("*")
     .eq("owner_id", me.id).order("task_date", { ascending: false }).order("created_at");
   if (error) { viewMsg(esc(error.message)); return; }
   const today = todayStr();
+  const { data: profs } = await sb.from("profiles").select("id,name");
+  const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
+  const projOpts = await myProjectOptions("");
+  const projTitle = {}; (await fetchSubmissions()).forEach(r => projTitle[r.id] = r.title);
+  const dueChip = t => {
+    if (t.done) return "";
+    if (t.due_date && t.due_date < today) return `<span style="color:#e06c5f;font-size:12px">⏰ Overdue — was due ${esc(t.due_date)}</span>`;
+    if (t.due_date) return `<span class="muted" style="font-size:12px">⏰ Due ${esc(t.due_date)}</span>`;
+    return "";
+  };
+  const metaLine = t => `<span class="muted" style="font-size:12px">📅 ${esc(t.task_date)} · ${esc(t.area || "General")}${t.project_id && projTitle[t.project_id] ? " · 🎵 " + esc(projTitle[t.project_id]) : ""}${t.created_by && t.created_by !== t.owner_id ? " · assigned by " + esc(nameOf[t.created_by] || "CEO") : ""}${t.done && t.done_at ? " · ✔ done " + new Date(t.done_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""}${t.verified ? " · ✔✔ verified" : ""}</span>`;
   const open = (data || []).filter(t => !t.done);
   const doneToday = (data || []).filter(t => t.done && t.task_date === today);
   const taskRow = t => `<div class="task">
       <input type="checkbox" ${t.done ? "checked" : ""} onchange="toggleTask('${t.id}', this.checked)">
-      <span style="flex:1" class="${t.done ? "done" : ""}">${esc(t.title)}</span>
+      <span style="flex:1" class="${t.done ? "done" : ""}">${esc(t.title)}<br>${metaLine(t)} ${dueChip(t)}</span>
       ${t.task_date < today && !t.done ? `<span class="carry">carried over</span>` : ""}
       <button class="small ghost" onclick="editTaskTitle('${t.id}')">Edit</button>
       <button class="small ghost" onclick="deleteTask('${t.id}')">Delete</button></div>`;
   $("viewBody").innerHTML = `<div class="card"><h2>My daily tasks</h2>
-    <form id="taskForm"><div class="row">
-      <input id="taskTitle" placeholder="Task title" required>
-      <button type="submit">Add task</button></div></form>
+    <form id="taskForm">
+      <div class="row"><input id="taskTitle" placeholder="Task title" required>
+      <button type="submit">Add task</button></div>
+      <div class="row">
+        <label style="flex:1">Expected done by<br><input type="date" id="taskDue" value="${today}"></label>
+        <label style="flex:1">Area<br><select id="taskArea">${AREAS.map(a => `<option>${a}</option>`).join("")}</select></label>
+        <label style="flex:1">Project<br><select id="taskProject">${projOpts}</select></label>
+      </div></form>
     <h3>Open</h3>${open.length ? open.map(taskRow).join("") : `<p class="muted">Nothing open. 🎉</p>`}
     <h3>Done today</h3>${doneToday.length ? doneToday.map(taskRow).join("") : `<p class="muted">Nothing yet.</p>`}
   </div>`;
   $("taskForm").addEventListener("submit", async e => {
     e.preventDefault();
     const { error } = await sb.from("daily_tasks")
-      .insert({ owner_id: me.id, title: $("taskTitle").value.trim(), task_date: today });
+      .insert({ owner_id: me.id, created_by: me.id, title: $("taskTitle").value.trim(),
+        task_date: today, due_date: $("taskDue").value || null,
+        area: $("taskArea").value, project_id: $("taskProject").value || null });
     if (error) { viewMsg(esc(error.message)); return; }
     renderTasks();
   });
+  if (["CEO", "COO"].includes(me.role)) renderTeamTasks(today);
+}
+
+/* ---- Team task watch: status, CEO verification, movement (v2.5/v3) ---- */
+async function renderTeamTasks(today){
+  const host = $("viewBody");
+  const card = document.createElement("div");
+  card.className = "card"; card.id = "teamTasksCard";
+  card.innerHTML = `<h2>Team tasks — status & verification</h2><p class="muted">Loading…</p>`;
+  host.appendChild(card);
+  const { data } = await sb.from("daily_tasks").select("*")
+    .or(`task_date.eq.${today},done.eq.false`)
+    .order("task_date", { ascending: false }).order("created_at");
+  const { data: profs } = await sb.from("profiles").select("id,name,role,city");
+  const nameOf = {}, cityOf = {}; (profs || []).forEach(p => { nameOf[p.id] = p.name; cityOf[p.id] = p.city; });
+  const projTitle = {}; (await fetchSubmissions()).forEach(r => projTitle[r.id] = r.title);
+  const timeOf = ts => ts ? new Date(ts).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  const others = (data || []).filter(t => t.owner_id !== me.id);
+  const byPerson = {};
+  others.forEach(t => { (byPerson[t.owner_id] = byPerson[t.owner_id] || []).push(t); });
+  const chip = t => {
+    const meta = `<span class="muted">📅 ${esc(t.task_date)} · ${esc(t.area || "General")}${t.project_id && projTitle[t.project_id] ? " · 🎵 " + esc(projTitle[t.project_id]) : ""}${t.created_by && t.created_by !== t.owner_id ? " · assigned by " + esc(nameOf[t.created_by] || "CEO") : ""}</span><br>`;
+    if (!t.done) return meta + `<span style="color:#e0a458">● Open</span>` +
+      (t.due_date && t.due_date < today ? ` <span style="color:#e06c5f">⏰ Overdue — was due ${esc(t.due_date)}</span>`
+        : t.due_date ? ` <span class="muted">⏰ due ${esc(t.due_date)}</span>` : "") +
+      (t.task_date < today ? ` <span class="carry">carried over</span>` : "");
+    return meta + (t.verified
+      ? `<span style="color:#7bc47f">✔✔ Done & verified by CEO · ${timeOf(t.verified_at)}</span>`
+      : `<span style="color:#7bc47f">✔ Done ${timeOf(t.done_at)}</span> — awaiting CEO verification`);
+  };
+  const peopleOpts = (profs || []).filter(p => p.id !== me.id && p.role !== "CEO")
+    .map(p => `<option value="${p.id}">${esc(p.name)} (${esc(p.role)})</option>`).join("");
+  const projOpts = await myProjectOptions("");
+  card.innerHTML = `<h2>Team tasks — status & verification</h2>
+    <form id="assignForm" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:12px">
+      <b>Assign a task</b>
+      <div class="row"><input id="asTitle" placeholder="Task title" required>
+      <select id="asPerson">${peopleOpts}</select></div>
+      <div class="row">
+        <label style="flex:1">Expected done by<br><input type="date" id="asDue" value="${today}"></label>
+        <label style="flex:1">Area<br><select id="asArea">${AREAS.map(a => `<option>${a}</option>`).join("")}</select></label>
+        <label style="flex:1">Project<br><select id="asProject">${projOpts}</select></label>
+      </div>
+      <p><button type="submit">Assign task</button></p>
+    </form>
+    ${others.length ? Object.entries(byPerson).map(([uid, ts]) => `
+      <h3 style="margin-bottom:4px">${esc(nameOf[uid] || "Team member")}${cityOf[uid] ? ` <span class="muted">· 📍 ${esc(cityOf[uid])}</span>` : ""}</h3>
+      ${ts.map(t => `<div class="task">
+        <span style="flex:1" class="${t.done ? "done" : ""}">${esc(t.title)}<br>
+        <span style="font-size:12px">${chip(t)}</span></span>
+        ${me.role === "CEO" && t.done && !t.verified ? `<button class="small" onclick="verifyTask('${t.id}')">Verify ✔</button>` : ""}
+        ${me.role === "CEO" && t.verified ? `<button class="small ghost" onclick="unverifyTask('${t.id}')">Unverify</button>` : ""}
+      </div>`).join("")}`).join("") : `<p class="muted">No team tasks yet today.</p>`}`;
+  $("assignForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const { error } = await sb.from("daily_tasks").insert({
+      owner_id: $("asPerson").value, created_by: me.id,
+      title: $("asTitle").value.trim(), task_date: today,
+      due_date: $("asDue").value || null, area: $("asArea").value,
+      project_id: $("asProject").value || null });
+    if (error) { viewMsg(esc(error.message)); return; }
+    viewMsg("Task assigned.", "ok"); renderTasks();
+  });
+}
+async function verifyTask(id){
+  const { error } = await sb.from("daily_tasks")
+    .update({ verified: true, verified_at: new Date().toISOString(), verified_by: me.id }).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  renderTasks();
+}
+async function unverifyTask(id){
+  const { error } = await sb.from("daily_tasks")
+    .update({ verified: false, verified_at: null, verified_by: null }).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  renderTasks();
 }
 async function toggleTask(id, done){
   const { error } = await sb.from("daily_tasks").update({ done }).eq("id", id);
@@ -630,6 +731,9 @@ async function renderMovement(){
   const { data: masters } = await sb.from("master_statuses").select("*");
   const { data: profs } = await sb.from("profiles").select("id,name");
   const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
+  const { data: allTasks } = await sb.from("daily_tasks").select("*").eq("done", false);
+  const tasksByProject = {};
+  (allTasks || []).forEach(t => { if (t.project_id) (tasksByProject[t.project_id] = tasksByProject[t.project_id] || []).push(t); });
   const latestNote = {};
   (notes || []).forEach(n => { if (!latestNote[n.submission_id]) latestNote[n.submission_id] = n; });
   const masterOf = {}; (masters || []).forEach(m => masterOf[m.submission_id] = m);
@@ -653,9 +757,55 @@ async function renderMovement(){
       ${road(r.status)}
       ${n ? `<span class="muted">Last movement:</span> ${esc(n.note)} <span class="muted">— ${esc(nameOf[n.author_id] || "Team")}, ${when(n.created_at)}</span>`
           : `<span class="muted">No team updates yet · submitted ${when(r.created_at)}</span>`}
+      ${(tasksByProject[r.id] || []).length ? `<div style="margin-top:4px"><span class="muted">Open tasks on this project:</span>` +
+        tasksByProject[r.id].map(t => `<br>• ${esc(t.title)} <span class="muted">— ${esc(nameOf[t.owner_id] || "Team")}${t.due_date ? " · ⏰ " + esc(t.due_date) : ""} · ${esc(t.area || "General")}</span>`).join("") + `</div>` : ""}
     </div>`; }).join("") : `<p class="muted">No projects yet.</p>`}
   </div>`;
 }
+
+/* ================= Calendar (v3) ================= */
+let calCursor = null, calSelected = null;
+async function renderCalendar(){
+  const now = new Date();
+  if (!calCursor) calCursor = new Date(now.getFullYear(), now.getMonth(), 1);
+  const y = calCursor.getFullYear(), m = calCursor.getMonth();
+  const first = new Date(y, m, 1), last = new Date(y, m + 1, 0);
+  const iso = d => d.toISOString().slice(0, 10);
+  const { data: tasks } = await sb.from("daily_tasks").select("*");
+  const projs = await fetchSubmissions();
+  const { data: profs } = await sb.from("profiles").select("id,name");
+  const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
+  const byDay = {};
+  (tasks || []).forEach(t => { const d = t.due_date || t.task_date; if (d) (byDay[d] = byDay[d] || []).push({ kind: "task", t }); });
+  (projs || []).forEach(r => { if (r.target_date) (byDay[r.target_date] = byDay[r.target_date] || []).push({ kind: "project", r }); });
+  const monthName = first.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const startPad = (first.getDay() + 6) % 7; // Monday start
+  let cells = "";
+  for (let i = 0; i < startPad; i++) cells += `<div></div>`;
+  for (let d = 1; d <= last.getDate(); d++){
+    const key = iso(new Date(y, m, d));
+    const items = byDay[key] || [];
+    const isToday = key === iso(now);
+    const isSel = key === calSelected;
+    cells += `<button onclick="calPick('${key}')" style="min-height:52px;text-align:left;padding:4px;border-radius:8px;border:1px solid ${isSel ? "var(--gold)" : "var(--line)"};background:${isToday ? "rgba(212,175,55,.15)" : "transparent"};color:var(--ink)">
+      <b>${d}</b><br>${items.map(it => it.kind === "task"
+        ? `<span style="color:${it.t.done ? "#7bc47f" : "#e0a458"}">●</span>`
+        : `<span style="color:var(--gold)">◆</span>`).join(" ")}</button>`;
+  }
+  const selItems = calSelected ? (byDay[calSelected] || []) : [];
+  $("viewBody").innerHTML = `<div class="card"><h2>Calendar — ${esc(monthName)}</h2>
+    <p class="muted">● task due (green = done) · ◆ project target date. Tap a day to see its list.</p>
+    <p><button class="small ghost" onclick="calMove(-1)">← Prev</button>
+       <button class="small ghost" onclick="calMove(1)">Next →</button></p>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${cells}</div>
+    ${calSelected ? `<h3>${esc(calSelected)}</h3>` + (selItems.length ? selItems.map(it => it.kind === "task"
+      ? `<div class="task"><span style="flex:1" class="${it.t.done ? "done" : ""}">● ${esc(it.t.title)}<br><span class="muted" style="font-size:12px">${esc(nameOf[it.t.owner_id] || "")} · ${esc(it.t.area || "General")} · ${it.t.done ? "✔ done" + (it.t.verified ? " · ✔✔ verified" : "") : "open"}</span></span></div>`
+      : `<div class="task"><span style="flex:1">◆ <b>${esc(it.r.title)}</b> — ${esc(it.r.artist)}<br><span class="muted" style="font-size:12px">Target date · stage: ${esc(it.r.status)}</span></span></div>`).join("")
+      : `<p class="muted">Nothing on this day.</p>`) : ``}
+  </div>`;
+}
+function calMove(delta){ calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + delta, 1); renderCalendar(); }
+function calPick(key){ calSelected = key; renderCalendar(); }
 
 /* ================= Engineer masters ================= */
 async function renderEngineer(){
@@ -999,11 +1149,13 @@ async function renderAccount(){
     </form>
   </div>
   <div class="card">
-    <h3>My phone number (WhatsApp)</h3>
+    <h3>My phone number (WhatsApp) & city</h3>
     <form id="accPhoneForm">
       <label>Phone number the label can reach you on</label>
       <input type="tel" id="accPhone" value="${esc(me.phone || "")}" autocomplete="tel" placeholder="+1 … / +250 …">
-      <p><button type="submit">Save phone number</button></p>
+      <label>My city</label>
+      <input type="text" id="accCity" value="${esc(me.city || "")}" autocomplete="address-level2" placeholder="Louisville / Kigali / …">
+      <p><button type="submit">Save phone & city</button></p>
     </form>
   </div>
   <div class="card">
@@ -1029,10 +1181,11 @@ async function renderAccount(){
   $("accPhoneForm").addEventListener("submit", async e => {
     e.preventDefault();
     const phone = $("accPhone").value.trim();
-    const { error } = await sb.from("profiles").update({ phone }).eq("id", me.id);
+    const city = $("accCity").value.trim();
+    const { error } = await sb.from("profiles").update({ phone, city }).eq("id", me.id);
     if (error) { viewMsg(esc(error.message)); return; }
-    me.phone = phone;
-    viewMsg("Phone number saved.", "ok");
+    me.phone = phone; me.city = city;
+    viewMsg("Phone & city saved.", "ok");
   });
   $("accNameForm").addEventListener("submit", async e => {
     e.preventDefault();
