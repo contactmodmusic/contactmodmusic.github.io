@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- PORTAL v4 · 2026-12-23 -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -215,7 +216,8 @@ const ROLES = ["CEO","COO","Producer","Engineer","Artist"]; // artists added wit
 const AGREEMENTS = ["Signed","Not signed yet","No agreement needed"];
 
 let me = null;        // my profile row
-let currentTab = "submit";
+let currentTab = "day";
+let tasksHost = null, artistHost = null, ROOM_HOST = null, BOARD_HOST = null, DASH_HOST = null;
 
 /* ================= Auth ================= */
 function show(view){
@@ -263,31 +265,15 @@ async function loadMe(){
   show("appView"); buildTabs(); openTab(defaultTab()); showNewTaskNotices();
 }
 
-function defaultTab(){
-  if (me.role === "Artist") return "room";
-  if (me.role === "CEO") return "dashboard";
-  if (me.role === "Producer") return "producer";
-  if (me.role === "Engineer") return "engineer";
-  if (me.role === "COO") return "coo";
-  return "submit";
-}
+function defaultTab(){ return "day"; }
 
 function buildTabs(){
   let tabs;
   if (me.role === "Artist") {
-    tabs = [["room","My room"],["board","Label board"],["tasks","Daily tasks"],["submit","Send a project"],["projects","My projects"],
-            ["artist","Uploads & dates"],["calendar","Calendar"]];
+    tabs = [["day","🏠 My Day"],["projects","🎵 Projects"],["calendar","📅 Calendar"],["account","👤 My Account"]];
   } else {
-    tabs = [["submit","Submit project"],["projects","Projects"],["tasks","Daily tasks"],["movement","Movement"],["board","Label board"],["calendar","Calendar"]];
-    if (me.role === "Producer") tabs.push(["producer","Production board"]);
-    if (me.role === "Engineer") tabs.push(["engineer","Masters"]);
-    if (me.role === "COO") tabs.push(["coo","Bookings"],["producer","Production"],
-      ["engineer","Masters"],["oversight","Team overview"]);
-    if (me.role === "CEO") tabs.push(
-      ["dashboard","CEO dashboard"],["producer","Production"],
-      ["engineer","Masters"],["coo","Bookings"],["accounts","Accounts"]);
+    tabs = [["day","🏠 My Day"],["projects","🎵 Projects"],["calendar","📅 Calendar"],["team","👥 Team"],["account","👤 My Account"]];
   }
-  tabs.push(["account","My account"]);
   $("tabs").innerHTML = tabs.map(([k,l]) =>
     `<button data-tab="${k}" class="${k===currentTab?"active":""}">${l}</button>`).join("");
   $("tabs").querySelectorAll("button").forEach(b =>
@@ -298,12 +284,13 @@ function openTab(tab){
   currentTab = tab; viewMsg("");
   $("tabs").querySelectorAll("button").forEach(b =>
     b.classList.toggle("active", b.dataset.tab === tab));
-  ({ submit: renderSubmit, projects: renderProjects, tasks: renderTasks,
-     artist: renderArtist, producer: renderProducer, engineer: renderEngineer,
-     coo: renderCoo, dashboard: renderDashboard, accounts: renderAccounts,
-     account: renderAccount, room: renderRoom, oversight: renderOversight,
-     movement: renderMovement, calendar: renderCalendar,
-     board: renderLabelBoard }[tab] || renderSubmit)();
+  ({ day: renderDay, projects: renderProjects, calendar: renderCalendar,
+     team: renderTeam, account: renderAccount,
+     submit: renderProjects, artist: renderProjects, room: renderProjects,
+     board: renderProjects, tasks: renderDay, dashboard: renderDay,
+     movement: renderTeam, oversight: renderTeam,
+     producer: renderProducer, engineer: renderEngineer, coo: renderCoo,
+     accounts: renderAccounts }[tab] || renderDay)();
 }
 
 const opts = (list, val) => list.map(o =>
@@ -311,10 +298,10 @@ const opts = (list, val) => list.map(o =>
 const canSeeAllProjects = () => ["CEO","Producer","Engineer","COO"].includes(me.role);
 
 /* ================= Submit / edit project ================= */
-function renderSubmit(editRow){
+function renderSubmit(editRow, hostEl){
   const r = editRow || {};
   const ready = new Set(r.ready_items || []);
-  $("viewBody").innerHTML = `
+  (hostEl || $("viewBody")).innerHTML = `
   <div class="card">
     <h2>${editRow ? "Edit project" : "Submit a project"}</h2>
     <form id="subForm">
@@ -439,7 +426,9 @@ async function fetchSubmissions(){
 }
 
 async function renderProjects(){
+  window._pageProject = null;
   const rows = await fetchSubmissions();
+  window._subs = rows;
   $("viewBody").innerHTML = `<div class="card"><h2>${canSeeAllProjects() ? "All projects" : "My projects"}</h2>
     ${rows.length ? `<table><tr><th>Title</th><th>Artist</th><th>Stage</th><th>Target</th><th>Status</th><th></th></tr>
     ${rows.map(r => `<tr>
@@ -447,16 +436,25 @@ async function renderProjects(){
       <td>${esc(r.artist)}</td><td>${esc(r.stage)}</td><td>${esc(r.target_date || "—")}</td>
       <td><span class="pill">${esc(r.status)}</span></td>
       <td style="white-space:nowrap">
-        ${(r.owner_id === me.id || me.role === "CEO") ? `<button class="small" onclick="editProject('${r.id}')">Edit</button>` : ""}
+        <button class="small" onclick="openProjectPage('${r.id}')">Open</button>
+        ${(r.owner_id === me.id || me.role === "CEO") ? `<button class="small ghost" onclick="editProject('${r.id}')">Edit</button>` : ""}
         <button class="small ghost" onclick="viewProject('${r.id}')">View</button>
       </td></tr>`).join("")}</table>`
-    : `<p class="muted">No projects yet. Use “Submit project” to add the first one.</p>`}
-    </div><div id="projectDetail"></div>`;
-  window._subs = rows;
+    : `<p class="muted">No projects yet. Use “Send a project” below to add the first one.</p>`}
+    </div><div id="projectDetail"></div>
+  ${me.role === "Artist" ? `<div id="roomHost"></div>` : ""}
+  <details class="card"><summary style="cursor:pointer"><b>➕ Send a project</b>
+    <span class="muted">— tap to open the form</span></summary><div id="submitHost"></div></details>
+  <div id="boardHost"></div>
+  <div id="artistHost"></div>`;
+  if (me.role === "Artist") renderRoom($("roomHost"));
+  renderSubmit(null, $("submitHost"));
+  renderLabelBoard($("boardHost"));
+  renderArtist($("artistHost"));
 }
 async function editProject(id){
   const r = (window._subs || []).find(s => s.id === id);
-  if (r) { openTab("submit"); renderSubmit(r); }
+  if (r) renderSubmit(r);
 }
 async function viewProject(id){
   const r = (window._subs || []).find(s => s.id === id);
@@ -500,31 +498,54 @@ async function myProjectOptions(selected){
   return `<option value="">No project</option>` + rows.map(r =>
     `<option value="${r.id}" ${r.id === selected ? "selected" : ""}>${esc(r.title)} — ${esc(r.artist)}</option>`).join("");
 }
-async function renderTasks(){
+async function renderTasks(hostEl){
+  const host = hostEl || $("viewBody"); tasksHost = host;
   const { data, error } = await sb.from("daily_tasks").select("*")
     .eq("owner_id", me.id).order("task_date", { ascending: false }).order("created_at");
   if (error) { viewMsg(esc(error.message)); return; }
   const today = todayStr();
   const { data: profs } = await sb.from("profiles").select("id,name");
   const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
-  const projOpts = await myProjectOptions("");
-  const projTitle = {}; (await fetchSubmissions()).forEach(r => projTitle[r.id] = r.title);
+  const subs = await fetchSubmissions();
+  const projOpts = `<option value="">No project</option>` + subs.map(r =>
+    `<option value="${r.id}">${esc(r.title)} — ${esc(r.artist)}</option>`).join("");
+  const projTitle = {}; subs.forEach(r => projTitle[r.id] = r.title);
+  const eff = t => t.due_date || t.task_date;
+  const metaLine = t => `<span class="muted" style="font-size:12px">📅 ${esc(t.task_date)} · ${esc(t.area || "General")}${t.project_id && projTitle[t.project_id] ? " · 🎵 " + esc(projTitle[t.project_id]) : ""}${t.created_by && t.created_by !== t.owner_id ? " · assigned by " + esc(nameOf[t.created_by] || "CEO") : ""}${t.done && t.done_at ? " · ✔ done " + new Date(t.done_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""}${t.verified ? " · ✔✔ verified" : ""}</span>`;
   const dueChip = t => {
     if (t.done) return "";
     if (t.due_date && t.due_date < today) return `<span style="color:#e06c5f;font-size:12px">⏰ Overdue — was due ${esc(t.due_date)}</span>`;
     if (t.due_date) return `<span class="muted" style="font-size:12px">⏰ Due ${esc(t.due_date)}</span>`;
     return "";
   };
-  const metaLine = t => `<span class="muted" style="font-size:12px">📅 ${esc(t.task_date)} · ${esc(t.area || "General")}${t.project_id && projTitle[t.project_id] ? " · 🎵 " + esc(projTitle[t.project_id]) : ""}${t.created_by && t.created_by !== t.owner_id ? " · assigned by " + esc(nameOf[t.created_by] || "CEO") : ""}${t.done && t.done_at ? " · ✔ done " + new Date(t.done_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""}${t.verified ? " · ✔✔ verified" : ""}</span>`;
-  const open = (data || []).filter(t => !t.done);
-  const doneToday = (data || []).filter(t => t.done && t.task_date === today);
-  const taskRow = t => `<div class="task">
+  const statusBtns = t => {
+    if (t.done) return "";
+    let b = "";
+    if (t.status === "open") b += `<button class="small" onclick="setTaskStatus('${t.id}','in_progress')">▶ Start</button> `;
+    if (t.status === "in_progress") b += `<button class="small ghost" onclick="setTaskStatus('${t.id}','paused')">⏸ Pause</button> `;
+    if (t.status === "paused") b += `<button class="small" onclick="setTaskStatus('${t.id}','in_progress')">▶ Resume</button> `;
+    b += `<button class="small" onclick="setTaskStatus('${t.id}','done')">✔ Done</button>`;
+    return b;
+  };
+  const taskRow = t => `<div class="task" style="align-items:flex-start">
       <input type="checkbox" ${t.done ? "checked" : ""} onchange="toggleTask('${t.id}', this.checked)">
-      <span style="flex:1" class="${t.done ? "done" : ""}">${esc(t.title)}<br>${metaLine(t)} ${dueChip(t)}</span>
-      ${t.task_date < today && !t.done ? `<span class="carry">carried over</span>` : ""}
+      <span style="flex:1" class="${t.done ? "done" : ""}">${esc(t.title)} ${taskStatusChip(t)}<br>${metaLine(t)} ${dueChip(t)}
+      ${t.status_note ? `<br><span style="font-size:12px">💬 ${esc(t.status_note)}</span>${t.status_updated_at ? ` <span class="muted" style="font-size:11px">(${new Date(t.status_updated_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})</span>` : ""}` : ""}
+      <br><span style="display:inline-flex;gap:6px;flex-wrap:wrap;margin-top:4px">${statusBtns(t)}
       <button class="small ghost" onclick="editTaskTitle('${t.id}')">Edit</button>
-      <button class="small ghost" onclick="deleteTask('${t.id}')">Delete</button></div>`;
-  $("viewBody").innerHTML = `<div class="card"><h2>My daily tasks</h2>
+      <button class="small ghost" onclick="deleteTask('${t.id}')">Delete</button></span>
+      ${!t.done ? `<br><span style="display:inline-flex;gap:6px;margin-top:4px"><input id="tnote_${t.id}" placeholder="Add a comment…" value="${esc(t.status_note || "")}" style="padding:5px 8px;font-size:.85rem"><button class="small ghost" onclick="saveTaskNote('${t.id}')">Save</button></span>` : ""}
+      </span>
+      ${t.task_date < today && !t.done ? `<span class="carry">carried over</span>` : ""}
+    </div>`;
+  const all = data || [];
+  const open = all.filter(t => !t.done);
+  const overdue = open.filter(t => eff(t) < today);
+  const dueToday = open.filter(t => eff(t) === today);
+  const upcoming = open.filter(t => eff(t) > today);
+  const doneToday = all.filter(t => t.done && t.task_date === today);
+  const group = (label, list) => `<h3>${label}</h3>${list.length ? list.map(taskRow).join("") : `<p class="muted">Nothing here.</p>`}`;
+  host.innerHTML = `<div class="card"><h2>My daily tasks</h2>
     <form id="taskForm">
       <div class="row"><input id="taskTitle" placeholder="Task title" required>
       <button type="submit">Add task</button></div>
@@ -533,8 +554,10 @@ async function renderTasks(){
         <label style="flex:1">Area<br><select id="taskArea">${AREAS.map(a => `<option>${a}</option>`).join("")}</select></label>
         <label style="flex:1">Project<br><select id="taskProject">${projOpts}</select></label>
       </div></form>
-    <h3>Open</h3>${open.length ? open.map(taskRow).join("") : `<p class="muted">Nothing open. 🎉</p>`}
-    <h3>Done today</h3>${doneToday.length ? doneToday.map(taskRow).join("") : `<p class="muted">Nothing yet.</p>`}
+    ${group("⏰ Overdue", overdue)}
+    ${group("📋 Today", dueToday)}
+    ${group("🗓 Upcoming", upcoming)}
+    ${group("✔ Done today", doneToday)}
   </div>`;
   $("taskForm").addEventListener("submit", async e => {
     e.preventDefault();
@@ -543,9 +566,8 @@ async function renderTasks(){
         task_date: today, due_date: $("taskDue").value || null,
         area: $("taskArea").value, project_id: $("taskProject").value || null });
     if (error) { viewMsg(esc(error.message)); return; }
-    renderTasks();
+    renderTasks(tasksHost);
   });
-  if (["CEO", "COO"].includes(me.role)) renderTeamTasks(today);
 }
 
 /* ---- New assigned task pop-up (v3.1) ---- */
@@ -555,7 +577,7 @@ async function showNewTaskNotices(){
     .eq("owner_id", me.id).eq("seen", false).eq("done", false)
     .order("created_at", { ascending: false });
   const fresh = (data || []).filter(t => t.created_by && t.created_by !== me.id);
-  if (!fresh.length) { box.innerHTML = ""; return; }
+  if (!fresh.length) { box.innerHTML = `<div id="bookingNotices"></div>`; fillBookingNotices(); return; }
   const { data: profs } = await sb.from("profiles").select("id,name");
   const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
   box.innerHTML = fresh.map(t => `
@@ -564,7 +586,8 @@ async function showNewTaskNotices(){
       ${t.due_date ? `<span class="muted">· due ${esc(t.due_date)}</span>` : ""}
       <span class="muted">· ${esc(t.area || "General")}</span>
       <p><button class="small" onclick="markTaskSeen('${t.id}')">Got it ✔</button></p>
-    </div>`).join("");
+    </div>`).join("") + `<div id="bookingNotices"></div>`;
+  fillBookingNotices();
 }
 async function markTaskSeen(id){
   await sb.from("daily_tasks").update({ seen: true }).eq("id", id);
@@ -572,8 +595,8 @@ async function markTaskSeen(id){
 }
 
 /* ---- Team task watch: status, CEO verification, movement (v2.5/v3) ---- */
-async function renderTeamTasks(today){
-  const host = $("viewBody");
+async function renderTeamTasks(today, hostEl){
+  const host = hostEl || $("viewBody");
   const card = document.createElement("div");
   card.className = "card"; card.id = "teamTasksCard";
   card.innerHTML = `<h2>Team tasks — status & verification</h2><p class="muted">Loading…</p>`;
@@ -640,7 +663,7 @@ async function renderTeamTasks(today){
       due_date: $("asDue").value || null, area: $("asArea").value,
       project_id: $("asProject").value || null });
     if (error) { viewMsg(esc(error.message)); return; }
-    viewMsg("Task assigned.", "ok"); renderTasks();
+    viewMsg("Task assigned.", "ok"); openTab(currentTab);
   });
   PACK_PEOPLE = (profs || []).filter(p => p.id !== me.id && p.role !== "CEO");
   $("pkRows").innerHTML = ""; packAddRow();
@@ -656,7 +679,7 @@ async function renderTeamTasks(today){
       project_id: $("pkProject").value || null }));
     const { error } = await sb.from("daily_tasks").insert(payload);
     if (error) { viewMsg(esc(error.message)); return; }
-    viewMsg(`Job pack posted — ${payload.length} job(s) sent.`, "ok"); renderTasks();
+    viewMsg(`Job pack posted — ${payload.length} job(s) sent.`, "ok"); openTab(currentTab);
   });
 }
 
@@ -688,21 +711,21 @@ async function verifyTask(id){
   const { error } = await sb.from("daily_tasks")
     .update({ verified: true, verified_at: new Date().toISOString(), verified_by: me.id }).eq("id", id);
   if (error) { viewMsg(esc(error.message)); return; }
-  renderTasks();
+  openTab(currentTab);
 }
 async function unverifyTask(id){
   const { error } = await sb.from("daily_tasks")
     .update({ verified: false, verified_at: null, verified_by: null }).eq("id", id);
   if (error) { viewMsg(esc(error.message)); return; }
-  renderTasks();
+  openTab(currentTab);
 }
 async function toggleTask(id, done){
-  const { error } = await sb.from("daily_tasks").update({ done }).eq("id", id);
+  const { error } = await sb.from("daily_tasks").update({ done, status: done ? "done" : "open" }).eq("id", id);
   if (error) { viewMsg(esc(error.message)); return; }
-  renderTasks();
+  renderTasks(tasksHost);
 }
 async function deleteTask(id){
-  await sb.from("daily_tasks").delete().eq("id", id); renderTasks();
+  await sb.from("daily_tasks").delete().eq("id", id); renderTasks(tasksHost);
 }
 async function editTaskTitle(id){
   const { data } = await sb.from("daily_tasks").select("title").eq("id", id).single();
@@ -713,17 +736,18 @@ async function editTaskTitle(id){
   if (!title) { viewMsg("A task needs a title."); return; }
   const { error } = await sb.from("daily_tasks").update({ title }).eq("id", id);
   if (error) { viewMsg(esc(error.message)); return; }
-  renderTasks();
+  renderTasks(tasksHost);
 }
 
 /* ================= Artist workspace ================= */
-async function renderArtist(){
+async function renderArtist(hostEl){
+  const host = hostEl || $("viewBody"); artistHost = hostEl || null;
   const mine = (await fetchSubmissions()).filter(r => r.owner_id === me.id);
   const { data: content } = await sb.from("content_uploads").select("*")
     .eq("owner_id", me.id).order("created_at", { ascending: false });
   const { data: dates } = await sb.from("free_dates").select("*")
     .eq("owner_id", me.id).gte("free_date", todayStr()).order("free_date");
-  $("viewBody").innerHTML = `
+  host.innerHTML = `
   <div class="card"><h2>My projects</h2>
     ${mine.length ? `<ul class="clean">${mine.map(r =>
       `<li><b>${esc(r.title)}</b> — ${esc(r.stage)} <span class="pill">${esc(r.status)}</span></li>`).join("")}</ul>`
@@ -756,17 +780,17 @@ async function renderArtist(){
     const { error: e2 } = await sb.from("content_uploads").insert({
       owner_id: me.id, caption: $("c_caption").value.trim(), file_name: f.name, storage_path: path });
     if (e2) { viewMsg(esc(e2.message)); return; }
-    viewMsg("Content uploaded.", "ok"); renderArtist();
+    viewMsg("Content uploaded.", "ok"); renderArtist(artistHost);
   });
   $("dateForm").addEventListener("submit", async e => {
     e.preventDefault();
     const { error } = await sb.from("free_dates").insert({
       owner_id: me.id, free_date: $("d_date").value, note: $("d_note").value.trim() });
     if (error) { viewMsg(esc(error.message)); return; }
-    renderArtist();
+    renderArtist(artistHost);
   });
 }
-async function deleteDate(id){ await sb.from("free_dates").delete().eq("id", id); renderArtist(); }
+async function deleteDate(id){ await sb.from("free_dates").delete().eq("id", id); renderArtist(artistHost); }
 
 /* ================= Producer board ================= */
 async function renderProducer(){
@@ -802,7 +826,8 @@ async function addNote(id){
 }
 
 /* ================= Staff movement board (v2.4) ================= */
-async function renderMovement(){
+async function renderMovement(hostEl){
+  const host = hostEl || $("viewBody");
   const rows = await fetchSubmissions();
   const { data: notes } = await sb.from("progress_notes").select("*").order("created_at", { ascending: false });
   const { data: masters } = await sb.from("master_statuses").select("*");
@@ -825,7 +850,7 @@ async function renderMovement(){
     return `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0">` + STAGES.map((s, i) =>
       `<span style="font-size:11px;padding:2px 8px;border-radius:20px;border:1px solid var(--gold);${i < idx ? "background:var(--gold);color:#17150f" : i === idx ? "color:var(--gold)" : "opacity:.45"}">${i < idx ? "✓ " : i === idx ? "● " : ""}${esc(s)}</span>`).join("") + `</div>`;
   };
-  $("viewBody").innerHTML = `<div class="card"><h2>Project movement — whole label</h2>
+  host.innerHTML = `<div class="card"><h2>Project movement — whole label</h2>
     <p class="muted">Staff only. Every project, its stage, and the last movement — newest first.</p>
     ${sorted.length ? sorted.map(r => { const n = latestNote[r.id]; const m = masterOf[r.id]; return `
     <div style="border-bottom:1px solid var(--line);padding:10px 0">
@@ -842,7 +867,8 @@ async function renderMovement(){
 
 /* ================= Label board: status for all, view-only (v3.3) ================= */
 let boardFilter = "all";
-async function renderLabelBoard(){
+async function renderLabelBoard(hostEl){
+  const host = hostEl || $("viewBody"); BOARD_HOST = hostEl || null;
   const { data, error } = await sb.rpc("label_board");
   if (error) { viewMsg(esc(error.message)); return; }
   const rows = data || [];
@@ -854,7 +880,7 @@ async function renderLabelBoard(){
       `<span style="font-size:11px;padding:2px 8px;border-radius:20px;border:1px solid var(--gold);${i < idx ? "background:var(--gold);color:#17150f" : i === idx ? "color:var(--gold)" : "opacity:.45"}">${i < idx ? "✓ " : i === idx ? "● " : ""}${esc(s)}</span>`).join("") + `</div>`;
   };
   const chip = (k, label) => `<button class="small ${boardFilter === k ? "" : "ghost"}" onclick="boardSetFilter('${k}')">${label}</button>`;
-  $("viewBody").innerHTML = `<div class="card"><h2>Label board — what's happening at MOD</h2>
+  host.innerHTML = `<div class="card"><h2>Label board — what's happening at MOD</h2>
     <p class="muted">Every project in the house and where it stands. View only — the work itself stays with the team.</p>
     <p>${chip("all", "All")} ${chip("progress", "In progress")} ${chip("released", "Released")}</p>
     ${shown.length ? shown.map(r => `
@@ -865,7 +891,7 @@ async function renderLabelBoard(){
     </div>`).join("") : `<p class="muted">Nothing here yet.</p>`}
   </div>`;
 }
-function boardSetFilter(k){ boardFilter = k; renderLabelBoard(); }
+function boardSetFilter(k){ boardFilter = k; renderLabelBoard(BOARD_HOST); }
 
 /* ================= Calendar (v3) ================= */
 let calCursor = null, calSelected = null;
@@ -877,11 +903,19 @@ async function renderCalendar(){
   const iso = d => d.toISOString().slice(0, 10);
   const { data: tasks } = await sb.from("daily_tasks").select("*");
   const projs = await fetchSubmissions();
-  const { data: profs } = await sb.from("profiles").select("id,name");
+  const { data: profs } = await sb.from("profiles").select("id,name,role,approved");
   const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
+  const projTitle = {}; projs.forEach(r => projTitle[r.id] = r.title);
+  const { data: bookings } = await sb.from("bookings").select("*");
+  const bkIds = (bookings || []).map(b => b.id);
+  const { data: atts } = bkIds.length
+    ? await sb.from("booking_attendees").select("*").in("booking_id", bkIds) : { data: [] };
+  const attNames = {};
+  (atts || []).forEach(a => { (attNames[a.booking_id] = attNames[a.booking_id] || []).push(nameOf[a.user_id] || "—"); });
   const byDay = {};
   (tasks || []).forEach(t => { const d = t.due_date || t.task_date; if (d) (byDay[d] = byDay[d] || []).push({ kind: "task", t }); });
   (projs || []).forEach(r => { if (r.target_date) (byDay[r.target_date] = byDay[r.target_date] || []).push({ kind: "project", r }); });
+  (bookings || []).forEach(b => { if (b.booking_date) (byDay[b.booking_date] = byDay[b.booking_date] || []).push({ kind: "booking", b }); });
   const monthName = first.toLocaleDateString("en-US", { month: "long", year: "numeric" });
   const startPad = (first.getDay() + 6) % 7; // Monday start
   let cells = "";
@@ -894,18 +928,39 @@ async function renderCalendar(){
     cells += `<button onclick="calPick('${key}')" style="min-height:52px;text-align:left;padding:4px;border-radius:8px;border:1px solid ${isSel ? "var(--gold)" : "var(--line)"};background:${isToday ? "rgba(212,175,55,.15)" : "transparent"};color:var(--ink)">
       <b>${d}</b><br>${items.map(it => it.kind === "task"
         ? `<span style="color:${it.t.done ? "#7bc47f" : "#e0a458"}">●</span>`
-        : `<span style="color:var(--gold)">◆</span>`).join(" ")}</button>`;
+        : it.kind === "project" ? `<span style="color:var(--gold)">◆</span>` : `<span>🗓</span>`).join(" ")}</button>`;
   }
   const selItems = calSelected ? (byDay[calSelected] || []) : [];
+  const peopleChecks = (profs || []).filter(p => p.approved !== false && p.id !== me.id).map(p =>
+    `<label style="display:inline-flex;gap:6px;align-items:center;margin:0 12px 6px 0;color:var(--cream);font-size:.95rem"><input type="checkbox" class="bk-person" style="width:auto" value="${p.id}"> ${esc(p.name || "")}</label>`).join("");
   $("viewBody").innerHTML = `<div class="card"><h2>Calendar — ${esc(monthName)}</h2>
-    <p class="muted">● task due (green = done) · ◆ project target date. Tap a day to see its list.</p>
+    <p class="muted">● task due (green = done) · ◆ project target date · 🗓 booking. Tap a day to see its list.</p>
     <p><button class="small ghost" onclick="calMove(-1)">← Prev</button>
        <button class="small ghost" onclick="calMove(1)">Next →</button></p>
     <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${cells}</div>
     ${calSelected ? `<h3>${esc(calSelected)}</h3>` + (selItems.length ? selItems.map(it => it.kind === "task"
       ? `<div class="task"><span style="flex:1" class="${it.t.done ? "done" : ""}">● ${esc(it.t.title)}<br><span class="muted" style="font-size:12px">${esc(nameOf[it.t.owner_id] || "")} · ${esc(it.t.area || "General")} · ${it.t.done ? "✔ done" + (it.t.verified ? " · ✔✔ verified" : "") : "open"}</span></span></div>`
-      : `<div class="task"><span style="flex:1">◆ <b>${esc(it.r.title)}</b> — ${esc(it.r.artist)}<br><span class="muted" style="font-size:12px">Target date · stage: ${esc(it.r.status)}</span></span></div>`).join("")
+      : it.kind === "project"
+      ? `<div class="task"><span style="flex:1">◆ <b>${esc(it.r.title)}</b> — ${esc(it.r.artist)}<br><span class="muted" style="font-size:12px">Target date · stage: ${esc(it.r.status)}</span></span></div>`
+      : `<div class="task"><span style="flex:1">🗓 <b>${esc(it.b.title)}</b>${it.b.start_time ? " · " + fmtTime(it.b.start_time) : ""}${it.b.end_time ? "–" + fmtTime(it.b.end_time) : ""}<br><span class="muted" style="font-size:12px">${it.b.project_id && projTitle[it.b.project_id] ? "🎵 " + esc(projTitle[it.b.project_id]) + " · " : ""}Booked by ${esc(nameOf[it.b.created_by] || "")}${(attNames[it.b.id] || []).length ? " · With: " + (attNames[it.b.id]).map(esc).join(", ") : ""}${it.b.notes ? "<br>" + esc(it.b.notes) : ""}</span></span>${it.b.created_by === me.id || me.role === "CEO" ? `<button class="small ghost" onclick="deleteBooking('${it.b.id}')">✕</button>` : ""}</div>`).join("")
       : `<p class="muted">Nothing on this day.</p>`) : ``}
+  </div>
+  <div class="card"><h2>📅 Book a session</h2>
+    <p class="muted">Book the studio or a session — everyone can see it on the label calendar,
+    and the people you pick get a pop-up on their My Day.</p>
+    <label>Title *</label><input id="bkTitle" placeholder="Studio session — vocals">
+    <div class="row">
+      <label>Date *<br><input type="date" id="bkDate" value="${calSelected || iso(now)}"></label>
+      <label>Project<br><select id="bkProject"><option value="">No project</option>${projs.map(r => `<option value="${r.id}">${esc(r.title)} — ${esc(r.artist)}</option>`).join("")}</select></label>
+    </div>
+    <div class="row">
+      <label>Start time<br><input type="time" id="bkStart"></label>
+      <label>End time<br><input type="time" id="bkEnd"></label>
+    </div>
+    <label>People (you are included automatically)</label>
+    <div>${peopleChecks || `<span class="muted">No other approved members yet.</span>`}</div>
+    <label>Notes</label><input id="bkNotes" placeholder="Optional">
+    <p><button onclick="submitBooking()">Book it 📅</button></p>
   </div>`;
 }
 function calMove(delta){ calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + delta, 1); renderCalendar(); }
@@ -1017,7 +1072,8 @@ async function deleteAccount(id){
 }
 
 /* ================= CEO dashboard ================= */
-async function renderDashboard(){
+async function renderDashboard(hostEl){
+  const host = hostEl || $("viewBody"); DASH_HOST = hostEl || null;
   const subs = await fetchSubmissions();
   const byStatus = {}; STATUSES.forEach(s => byStatus[s] = 0);
   subs.forEach(r => byStatus[r.status] = (byStatus[r.status] || 0) + 1);
@@ -1034,7 +1090,7 @@ async function renderDashboard(){
     .order("created_at", { ascending: false }).limit(8);
   const prodCount = {}; STAGES.forEach(s => prodCount[s] = 0);
   subs.forEach(r => prodCount[r.stage] = (prodCount[r.stage] || 0) + 1);
-  $("viewBody").innerHTML = `
+  host.innerHTML = `
   <div class="card"><h2>CEO dashboard</h2>
     <div>
       <span class="stat"><b>${subs.length}</b>Projects</span>
@@ -1072,7 +1128,7 @@ async function renderDashboard(){
 async function quickDecision(id, decision){
   const { error } = await sb.from("booking_enquiries").update({ decision }).eq("id", id);
   if (error) { viewMsg(esc(error.message)); return; }
-  renderDashboard();
+  renderDashboard(DASH_HOST);
 }
 
 /* ================= Artist room ================= */
@@ -1084,9 +1140,10 @@ const NOTICE_KINDS = {
 };
 const CONSENT_TEXT = "I give MOD Music Label Ltd my permission to upload, release and promote this content on the label's platforms.";
 let roomFilter = "all";
-function setRoomFilter(f){ roomFilter = f; renderRoom(); }
+function setRoomFilter(f){ roomFilter = f; renderRoom(ROOM_HOST); }
 
-async function renderRoom(){
+async function renderRoom(hostEl){
+  const host = hostEl || $("viewBody"); ROOM_HOST = hostEl || null;
   const all = (await fetchSubmissions()).filter(r => r.owner_id === me.id);
   window._mySubs = all;
   const { data: notices } = await sb.from("artist_notices").select("*")
@@ -1101,7 +1158,7 @@ async function renderRoom(){
     roomFilter === "released" ? r.stage === "Released" :
     roomFilter === "audio" ? isAudio(r) :
     roomFilter === "video" ? r.project_type === "Music Video" : true);
-  $("viewBody").innerHTML = `
+  host.innerHTML = `
   <div class="card"><h2>My room</h2>
     <p class="muted">Welcome, ${esc(me.name || "")}. This is your private room at MOD —
     you see the same live project the team is working on. When the team moves
@@ -1161,25 +1218,41 @@ async function renderRoom(){
       artist_id: me.id, kind, body, submission_id: $("n_sub").value || null });
     if (error) { viewMsg(esc(error.message)); return; }
     viewMsg("Sent to the label. The CEO and COO can see it now.", "ok");
-    renderRoom();
+    renderRoom(ROOM_HOST);
   });
 }
 
 async function openRoomProject(id){
-  const r = (window._mySubs || []).find(s => s.id === id);
+  const rows = await fetchSubmissions();
+  const r = rows.find(s => s.id === id);
   if (!r) { viewMsg("Project not found."); return; }
+  window._pageProject = id;
   const idx = STAGES.indexOf(r.stage);
   const { data: notes } = await sb.from("progress_notes").select("*")
     .eq("submission_id", id).order("created_at", { ascending: false }).limit(10);
   const { data: ms } = await sb.from("master_statuses").select("*")
     .eq("submission_id", id).maybeSingle();
+  const { data: ptasks } = await sb.from("daily_tasks").select("*")
+    .eq("project_id", id).order("created_at", { ascending: false });
+  const { data: profs } = await sb.from("profiles").select("id,name");
+  const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
+  const { data: atts } = canSeeAllProjects()
+    ? await sb.from("attachments").select("*").eq("submission_id", id) : { data: [] };
+  const myOpen = await getOpenSession(me.id);
+  const clockBtn = myOpen && myOpen.project_id === id
+    ? `<p>🟢 <b>You are clocked in on this project</b> · <span data-live-elapsed data-started="${myOpen.started_at}" data-pause-seconds="${myOpen.pause_seconds || 0}" data-pause-started="${myOpen.pause_started_at || ""}">${fmtDur(sessionSecs(myOpen))}</span>
+       <button class="small" onclick="clockOut('${myOpen.id}')">⏹ Clock OUT</button></p>`
+    : myOpen
+    ? `<p class="muted">You are already clocked in on another session — clock out there first to start work here.</p>`
+    : `<p><button onclick="clockIn('${id}')">▶ Start work on this project</button></p>`;
   $("viewBody").innerHTML = `
   <div class="card">
-    <p><button class="small ghost" onclick="renderRoom()">← Back to my room</button></p>
+    <p><button class="small ghost" onclick="openTab('projects')">← Back to projects</button></p>
     <h2>${esc(r.title)}</h2>
     <p><span class="pill">${esc(r.status)}</span> <span class="pill dim">${esc(r.project_type)}</span>
        <span class="pill dim">${esc(r.artist)}${r.featuring ? " ft. " + esc(r.featuring) : ""}</span></p>
-    <h3>Where your song is</h3>
+    ${clockBtn}
+    <h3>Where this project is</h3>
     <p>${STAGES.map((s, i) =>
       `<span class="pill ${i <= idx ? "" : "dim"}">${i < idx ? "✓ " : i === idx ? "● " : ""}${esc(s)}</span>`).join(" → ")}</p>
     <table>
@@ -1187,17 +1260,34 @@ async function openRoomProject(id){
       <tr><th>Ready so far</th><td>${(r.ready_items || []).map(esc).join(", ") || "—"}</td></tr>
       <tr><th>Master delivered</th><td>${ms ? (ms.delivered ? "Yes ✅" : "Not yet") : "Not yet"}</td></tr>
       <tr><th>Producer / Engineer</th><td>${esc(r.producer || "—")} / ${esc(r.engineer || "—")}</td></tr>
+      ${canSeeAllProjects() ? `
+      <tr><th>Credits</th><td>${esc(r.credits || "—")}</td></tr>
+      <tr><th>Links</th><td>${[r.link_demo, r.link_cover, r.link_video].filter(Boolean)
+        .map(l => `<a href="${esc(l)}" target="_blank" rel="noopener">${esc(l)}</a>`).join("<br>") || "—"}</td></tr>
+      <tr><th>Budget</th><td>${r.budget_amount != null ? "$" + esc(r.budget_amount) + " — " : ""}${esc(r.budget_purpose || "")}</td></tr>
+      <tr><th>Needs from CEO</th><td>${esc(r.ceo_need || "—")}</td></tr>
+      <tr><th>Agreement</th><td>${esc(r.agreement_status)}</td></tr>
+      <tr><th>Notes</th><td>${esc(r.notes || "—")}</td></tr>
+      <tr><th>Files</th><td>${(atts || []).map(a =>
+        `<a href="#" onclick="downloadAtt('${a.storage_path}');return false;">${esc(a.file_name)}</a>`).join("<br>") || "—"}</td></tr>` : ""}
     </table>
+  </div>
+  <div class="card"><h3>Tasks on this project</h3>
+    ${ptasks && ptasks.length ? `<ul class="clean">${ptasks.map(t =>
+      `<li>${esc(t.title)} ${taskStatusChip(t)}
+       <span class="muted">— ${esc(nameOf[t.owner_id] || "")}${t.due_date ? " · ⏰ " + esc(t.due_date) : ""} · ${esc(t.area || "General")}</span></li>`).join("")}</ul>`
+      : `<p class="muted">No tasks linked to this project yet.</p>`}
   </div>
   <div class="card"><h3>Updates from the team</h3>
     ${notes && notes.length ? `<ul class="clean">${notes.map(n =>
       `<li>${esc(n.note)} <span class="muted">${esc((n.created_at || "").slice(0, 10))}</span></li>`).join("")}</ul>`
-      : `<p class="muted">No updates yet — when the team posts progress on this song, it appears here.</p>`}
+      : `<p class="muted">No updates yet — when the team posts progress on this project, it appears here.</p>`}
   </div>`;
 }
 
 /* ================= COO: team overview ================= */
-async function renderOversight(){
+async function renderOversight(hostEl){
+  const host = hostEl || $("viewBody");
   const subs = await fetchSubmissions();
   const { data: profs } = await sb.from("profiles").select("id,name,role,email");
   const names = {}; (profs || []).forEach(p => names[p.id] = p.name || p.email);
@@ -1212,7 +1302,7 @@ async function renderOversight(){
     tasksBy[t.owner_id] = tasksBy[t.owner_id] || { total: 0, done: 0 };
     tasksBy[t.owner_id].total++; if (t.done) tasksBy[t.owner_id].done++;
   });
-  $("viewBody").innerHTML = `
+  host.innerHTML = `
   <div class="card"><h2>Team overview</h2>
     <p class="muted">Everything moving at MOD, for the COO to follow up.
     Approvals and final decisions stay with the CEO.</p></div>
@@ -1318,6 +1408,311 @@ async function renderAccount(){
     $("accPassForm").reset();
   });
 }
+
+/* ================= v4: Work Clock, My Day, Team, bookings ================= */
+function taskStatusChip(t){
+  if (t.done || t.status === "done") return `<span class="pill" style="color:#7bc47f;border-color:#7bc47f">✔ Done</span>`;
+  if (t.status === "in_progress") return `<span class="pill" style="color:#e0a458;border-color:#e0a458">🔄 In progress</span>`;
+  if (t.status === "paused") return `<span class="pill dim">⏸ Paused</span>`;
+  return `<span class="pill dim">○ Not started</span>`;
+}
+function fmtDur(secs){
+  secs = Math.max(0, Math.floor(secs || 0));
+  const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60);
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+}
+function fmtTime(t){
+  if (!t) return "";
+  const d = new Date("1970-01-01T" + String(t).slice(0, 8));
+  if (isNaN(d)) return String(t).slice(0, 5);
+  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+function sessionSecs(s, now){
+  const end = s.ended_at ? new Date(s.ended_at) : (now || new Date());
+  let secs = Math.floor((end - new Date(s.started_at)) / 1000) - (s.pause_seconds || 0);
+  if (s.pause_started_at && !s.ended_at)
+    secs -= Math.floor(((now || new Date()) - new Date(s.pause_started_at)) / 1000);
+  return Math.max(0, secs);
+}
+function tickClock(){
+  document.querySelectorAll("[data-live-elapsed]").forEach(el => {
+    el.textContent = fmtDur(sessionSecs({
+      started_at: el.dataset.started,
+      pause_seconds: Number(el.dataset.pauseSeconds || 0),
+      pause_started_at: el.dataset.pauseStarted || null,
+      ended_at: el.dataset.ended || null }));
+  });
+}
+setInterval(tickClock, 30000);
+
+async function getOpenSession(userId){
+  const { data } = await sb.from("work_sessions").select("*")
+    .eq("user_id", userId).is("ended_at", null).maybeSingle();
+  return data || null;
+}
+
+async function renderClock(){
+  const host = $("clockHost"); if (!host) return;
+  const s = await getOpenSession(me.id);
+  window._mySession = s;
+  if (!s) {
+    const rows = await fetchSubmissions();
+    host.innerHTML = `<div class="card"><h2>⏱ Work Clock</h2>
+      <p class="muted">Clock in when you start working — the team can see the work moving.</p>
+      <label>Project</label>
+      <select id="clockProject"><option value="">No project — general work</option>
+      ${rows.map(r => `<option value="${r.id}">${esc(r.title)} — ${esc(r.artist)}</option>`).join("")}</select>
+      <label>Note (optional)</label><input id="clockNote" placeholder="What are you working on?">
+      <p><button style="font-size:1.05rem;padding:12px 26px" onclick="clockIn()">🟢 Clock IN</button></p></div>`;
+    return;
+  }
+  let projName = "General work";
+  if (s.project_id) {
+    const rows = await fetchSubmissions();
+    const p = rows.find(r => r.id === s.project_id);
+    if (p) projName = p.title;
+  }
+  const paused = !!s.pause_started_at;
+  host.innerHTML = `<div class="card" style="border:1px solid var(--gold)">
+    <h2>🟢 You are clocked IN</h2>
+    <p>Since <b>${new Date(s.started_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</b>
+    · <b><span data-live-elapsed data-started="${s.started_at}" data-pause-seconds="${s.pause_seconds || 0}" data-pause-started="${s.pause_started_at || ""}">${fmtDur(sessionSecs(s))}</span></b> so far${paused ? " · ⏸ Paused" : ""}</p>
+    <p class="muted">Project: 🎵 ${esc(projName)}${s.note ? " · " + esc(s.note) : ""}</p>
+    <p><button class="ghost" onclick="toggleSessionPause('${s.id}')">${paused ? "▶ Resume" : "⏸ Pause"}</button>
+    <button onclick="clockOut('${s.id}')">⏹ Clock OUT</button></p></div>`;
+}
+
+function rerenderAfterClock(){
+  if (currentTab === "projects" && window._pageProject) openRoomProject(window._pageProject);
+  else openTab(currentTab);
+}
+async function clockIn(projectId, note){
+  if (projectId === undefined) {
+    projectId = ($("clockProject") || {}).value || null;
+    note = ($("clockNote") || {}).value || "";
+  }
+  const { error } = await sb.from("work_sessions").insert({
+    user_id: me.id, project_id: projectId || null, note: (note || "").trim() || null });
+  if (error) { viewMsg(esc(error.message)); return; }
+  viewMsg("Clocked in. Have a good session! 🟢", "ok");
+  rerenderAfterClock();
+}
+async function clockOut(sessionId){
+  const { data: s } = await sb.from("work_sessions").select("*").eq("id", sessionId).single();
+  if (!s) { rerenderAfterClock(); return; }
+  const now = new Date();
+  const patch = { ended_at: now.toISOString() };
+  if (s.pause_started_at) {
+    patch.pause_seconds = (s.pause_seconds || 0) +
+      Math.round((now - new Date(s.pause_started_at)) / 1000);
+    patch.pause_started_at = null;
+  }
+  const { error } = await sb.from("work_sessions").update(patch).eq("id", sessionId);
+  if (error) { viewMsg(esc(error.message)); return; }
+  viewMsg("Clocked out — session saved. ⏱", "ok");
+  rerenderAfterClock();
+}
+async function closeSession(sessionId){ return clockOut(sessionId); }
+async function toggleSessionPause(sessionId){
+  const { data: s } = await sb.from("work_sessions").select("*").eq("id", sessionId).single();
+  if (!s || s.ended_at) { rerenderAfterClock(); return; }
+  const now = new Date();
+  const patch = s.pause_started_at
+    ? { pause_seconds: (s.pause_seconds || 0) + Math.round((now - new Date(s.pause_started_at)) / 1000),
+        pause_started_at: null }
+    : { pause_started_at: now.toISOString() };
+  const { error } = await sb.from("work_sessions").update(patch).eq("id", sessionId);
+  if (error) { viewMsg(esc(error.message)); return; }
+  rerenderAfterClock();
+}
+
+/* ---- Task status buttons + comment (v4) ---- */
+async function setTaskStatus(id, status){
+  const { error } = await sb.from("daily_tasks")
+    .update({ status, done: status === "done" }).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  if (status === "in_progress") {
+    const open = await getOpenSession(me.id);
+    if (!open) {
+      const { data: t } = await sb.from("daily_tasks").select("project_id,title").eq("id", id).single();
+      if (t) await sb.from("work_sessions").insert({
+        user_id: me.id, project_id: t.project_id || null, note: t.title });
+    }
+  }
+  openTab(currentTab);
+}
+async function saveTaskNote(id){
+  const el = $("tnote_" + id); if (!el) return;
+  const { error } = await sb.from("daily_tasks")
+    .update({ status_note: el.value.trim() || null }).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  viewMsg("Comment saved. 💬", "ok");
+  openTab(currentTab);
+}
+
+/* ---- Booking notices (v4) ---- */
+async function fillBookingNotices(){
+  const host = $("bookingNotices"); if (!host) return;
+  const { data } = await sb.from("booking_attendees")
+    .select("booking_id, bookings:booking_id(title, booking_date, start_time, end_time)")
+    .eq("user_id", me.id).eq("seen", false);
+  const rows = (data || []).filter(r => r.bookings);
+  host.innerHTML = rows.map(r => `
+    <div class="card" style="border:1px solid var(--gold);background:rgba(212,175,55,.08)">
+      📅 <b>New booking:</b> ${esc(r.bookings.title)} — ${esc(r.bookings.booking_date)}${r.bookings.start_time ? " " + fmtTime(r.bookings.start_time) : ""}${r.bookings.end_time ? "–" + fmtTime(r.bookings.end_time) : ""}
+      <p><button class="small" onclick="markBookingSeen('${r.booking_id}')">Got it ✔</button></p>
+    </div>`).join("");
+}
+async function markBookingSeen(bookingId){
+  await sb.from("booking_attendees").update({ seen: true })
+    .eq("booking_id", bookingId).eq("user_id", me.id);
+  showNewTaskNotices();
+}
+
+/* ---- Booking create / delete (v4) ---- */
+async function submitBooking(){
+  const title = $("bkTitle").value.trim();
+  if (!title) { viewMsg("Give the booking a title."); return; }
+  const date = $("bkDate").value;
+  if (!date) { viewMsg("Pick a date for the booking."); return; }
+  const people = [...document.querySelectorAll(".bk-person:checked")].map(c => c.value);
+  const { data: b, error } = await sb.from("bookings").insert({
+    title, booking_date: date,
+    start_time: $("bkStart").value || null, end_time: $("bkEnd").value || null,
+    project_id: $("bkProject").value || null, created_by: me.id,
+    notes: $("bkNotes").value.trim() || null }).select().single();
+  if (error) { viewMsg(esc(error.message)); return; }
+  const attendees = [...new Set([me.id, ...people])].map(uid =>
+    ({ booking_id: b.id, user_id: uid, seen: uid === me.id }));
+  const { error: e2 } = await sb.from("booking_attendees").insert(attendees);
+  if (e2) { viewMsg("Booking saved, but the people list failed: " + esc(e2.message), "info"); }
+  else viewMsg("Session booked — it is on the calendar and will pop up for its people. 📅", "ok");
+  calSelected = date;
+  renderCalendar();
+}
+async function deleteBooking(id){
+  if (!confirm("Delete this booking?")) return;
+  const { error } = await sb.from("bookings").delete().eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  renderCalendar();
+}
+
+/* ================= My Day (v4) ================= */
+async function renderNotDone(){
+  const host = $("notDoneHost"); if (!host) return;
+  const today = todayStr();
+  const { data } = await sb.from("daily_tasks").select("*")
+    .eq("owner_id", me.id).eq("done", false).lt("task_date", today)
+    .order("task_date");
+  const rows = data || [];
+  host.innerHTML = `<div class="card"><h2>📌 Not done yet — ${rows.length}</h2>
+    ${rows.length ? `<ul class="clean">${rows.map(t =>
+      `<li>${esc(t.title)} ${taskStatusChip(t)}<br>
+       <span class="muted" style="font-size:12px">📅 from ${esc(t.task_date)}${t.due_date ? " · ⏰ due " + esc(t.due_date) : ""} · ${esc(t.area || "General")}</span></li>`).join("")}</ul>`
+    : `<p class="muted">Nothing left open from earlier days. All caught up. 🎉</p>`}
+  </div>`;
+}
+async function renderDayBookings(){
+  const host = $("dayBookings"); if (!host) return;
+  const from = todayStr(), to = todayStr(new Date(Date.now() + 14 * 864e5));
+  const { data: bks } = await sb.from("bookings").select("*")
+    .gte("booking_date", from).lte("booking_date", to)
+    .order("booking_date").order("start_time");
+  const ids = (bks || []).map(b => b.id);
+  const { data: atts } = ids.length
+    ? await sb.from("booking_attendees").select("*").in("booking_id", ids) : { data: [] };
+  const mine = (bks || []).filter(b => b.created_by === me.id ||
+    (atts || []).some(a => a.booking_id === b.id && a.user_id === me.id));
+  host.innerHTML = `<div class="card"><h2>📅 My upcoming bookings (14 days)</h2>
+    ${mine.length ? `<ul class="clean">${mine.map(b =>
+      `<li>🗓 <b>${esc(b.title)}</b> — ${esc(b.booking_date)}${b.start_time ? " · " + fmtTime(b.start_time) : ""}${b.end_time ? "–" + fmtTime(b.end_time) : ""}</li>`).join("")}</ul>`
+    : `<p class="muted">No bookings coming up for you. Book one from the Calendar.</p>`}
+  </div>`;
+}
+async function renderDaySongs(){
+  const host = $("daySongs"); if (!host) return;
+  const mine = (await fetchSubmissions()).filter(r => r.owner_id === me.id);
+  host.innerHTML = `<div class="card"><h2>🎵 My songs</h2>
+    ${mine.length ? `<ul class="clean">${mine.map(r =>
+      `<li><b>${esc(r.title)}</b> <span class="pill">${esc(r.stage)}</span>
+       <button class="small ghost" onclick="openProjectPage('${r.id}')">Open</button></li>`).join("")}</ul>`
+    : `<p class="muted">No songs yet — send your first project from the Projects door.</p>`}
+  </div>`;
+}
+async function renderDay(){
+  window._pageProject = null;
+  let html = "";
+  if (me.role === "CEO") html += `<div id="ceoDash"></div>`;
+  html += `<div id="clockHost"></div><div id="dayTasks"></div>
+           <div id="notDoneHost"></div><div id="dayBookings"></div>`;
+  if (me.role === "Artist") html += `<div id="daySongs"></div>`;
+  $("viewBody").innerHTML = html;
+  if (me.role === "CEO") renderDashboard($("ceoDash"));
+  renderClock();
+  renderTasks($("dayTasks"));
+  renderNotDone();
+  renderDayBookings();
+  if (me.role === "Artist") renderDaySongs();
+  showNewTaskNotices();
+}
+
+/* ================= Team door (v4) ================= */
+async function renderWorkingNow(){
+  const host = $("workingNow"); if (!host) return;
+  const { data: sessions } = await sb.from("work_sessions").select("*")
+    .is("ended_at", null).order("started_at");
+  const { data: profs } = await sb.from("profiles").select("id,name,role");
+  const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
+  const subs = await fetchSubmissions();
+  const projTitle = {}; subs.forEach(r => projTitle[r.id] = r.title);
+  const rows = sessions || [];
+  host.innerHTML = rows.length ? rows.map(s => `
+    <div class="task"><span style="flex:1">🟢 <b>${esc(nameOf[s.user_id] || "Team member")}</b>
+      — ${s.project_id && projTitle[s.project_id] ? "🎵 " + esc(projTitle[s.project_id]) : "General work"}
+      · <span data-live-elapsed data-started="${s.started_at}" data-pause-seconds="${s.pause_seconds || 0}" data-pause-started="${s.pause_started_at || ""}">${fmtDur(sessionSecs(s))}</span>${s.pause_started_at ? " · ⏸ paused" : ""}${s.note ? `<br><span class="muted" style="font-size:12px">${esc(s.note)}</span>` : ""}</span>
+      ${["CEO", "COO"].includes(me.role) && s.user_id !== me.id ? `<button class="small ghost" onclick="closeSession('${s.id}')">Close session</button>` : ""}
+    </div>`).join("")
+    : `<p class="muted">Nobody is clocked in right now.</p>`;
+}
+async function renderWeekHours(){
+  const host = $("weekHours"); if (!host) return;
+  const now = new Date();
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const { data: sessions } = await sb.from("work_sessions").select("*")
+    .gte("started_at", monday.toISOString());
+  const { data: profs } = await sb.from("profiles").select("id,name");
+  const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
+  const totals = {};
+  (sessions || []).forEach(s => { totals[s.user_id] = (totals[s.user_id] || 0) + sessionSecs(s); });
+  const rows = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+  host.innerHTML = rows.length ? `<ul class="clean">${rows.map(([uid, secs]) =>
+    `<li>${esc(nameOf[uid] || "Team member")} — <b>${fmtDur(secs)}</b></li>`).join("")}</ul>`
+    : `<p class="muted">No hours logged yet this week.</p>`;
+}
+async function renderTeam(){
+  window._pageProject = null;
+  $("viewBody").innerHTML = `
+   <div class="card"><h2>🟢 Working now</h2><div id="workingNow"><p class="muted">Loading…</p></div></div>
+   <div class="card"><h2>📊 Hours this week</h2><div id="weekHours"><p class="muted">Loading…</p></div></div>
+   <div class="card"><h3>Team boards</h3><p>
+     <button class="small ghost" onclick="openTab('producer')">Production board</button>
+     <button class="small ghost" onclick="openTab('engineer')">Masters</button>
+     <button class="small ghost" onclick="openTab('coo')">Booking enquiries</button>
+     ${me.role === "CEO" ? `<button class="small ghost" onclick="openTab('accounts')">Accounts</button>` : ""}
+   </p></div>
+   <div id="movementHost"></div>
+   <div id="teamTasksHost"></div>
+   <div id="oversightHost"></div>`;
+  renderWorkingNow();
+  renderWeekHours();
+  renderMovement($("movementHost"));
+  renderTeamTasks(todayStr(), $("teamTasksHost"));
+  renderOversight($("oversightHost"));
+}
+
+/* Aliases kept for compatibility */
+function renderBoard(){ return renderLabelBoard(BOARD_HOST); }
+async function openProjectPage(id){ return openRoomProject(id); }
 
 /* ================= Boot ================= */
 let recoveryMode = false;
