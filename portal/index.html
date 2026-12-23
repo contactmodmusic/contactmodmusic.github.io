@@ -186,6 +186,7 @@
       <b>“Add to Home Screen”</b> — the MOD Portal becomes an icon on your phone.</span>
       <button class="small ghost" onclick="dismissInstallHint()">Hide</button>
     </div>
+    <div id="noticeBox"></div>
     <div id="viewMsg"></div>
     <div id="viewBody"></div>
   </section>
@@ -259,7 +260,7 @@ async function loadMe(){
   $("whoBox").innerHTML = `${esc(me.name || me.email)} · <span class="pill">${esc(me.role)}</span><br>` +
     `<a href="#" onclick="signOut();return false;">Log out</a>`;
   if (!me.approved) { show("pendingView"); return; }
-  show("appView"); buildTabs(); openTab(defaultTab());
+  show("appView"); buildTabs(); openTab(defaultTab()); showNewTaskNotices();
 }
 
 function defaultTab(){
@@ -546,6 +547,29 @@ async function renderTasks(){
   if (["CEO", "COO"].includes(me.role)) renderTeamTasks(today);
 }
 
+/* ---- New assigned task pop-up (v3.1) ---- */
+async function showNewTaskNotices(){
+  const box = $("noticeBox"); if (!box) return;
+  const { data } = await sb.from("daily_tasks").select("*")
+    .eq("owner_id", me.id).eq("seen", false).eq("done", false)
+    .order("created_at", { ascending: false });
+  const fresh = (data || []).filter(t => t.created_by && t.created_by !== me.id);
+  if (!fresh.length) { box.innerHTML = ""; return; }
+  const { data: profs } = await sb.from("profiles").select("id,name");
+  const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
+  box.innerHTML = fresh.map(t => `
+    <div class="card" style="border:1px solid var(--gold);background:rgba(212,175,55,.08)">
+      🔔 <b>New task from ${esc(nameOf[t.created_by] || "the office")}:</b> ${esc(t.title)}
+      ${t.due_date ? `<span class="muted">· due ${esc(t.due_date)}</span>` : ""}
+      <span class="muted">· ${esc(t.area || "General")}</span>
+      <p><button class="small" onclick="markTaskSeen('${t.id}')">Got it ✔</button></p>
+    </div>`).join("");
+}
+async function markTaskSeen(id){
+  await sb.from("daily_tasks").update({ seen: true }).eq("id", id);
+  showNewTaskNotices();
+}
+
 /* ---- Team task watch: status, CEO verification, movement (v2.5/v3) ---- */
 async function renderTeamTasks(today){
   const host = $("viewBody");
@@ -588,6 +612,17 @@ async function renderTeamTasks(today){
       </div>
       <p><button type="submit">Assign task</button></p>
     </form>
+    <form id="packForm" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:12px">
+      <b>Project job pack</b> <span class="muted">— one project, one job per person/department</span>
+      <div class="row">
+        <label style="flex:1">Project<br><select id="pkProject">${projOpts}</select></label>
+        <label style="flex:1">Expected done by<br><input type="date" id="pkDue" value="${today}"></label>
+      </div>
+      <div id="pkRows"></div>
+      <p><button type="button" class="small ghost" onclick="packAddRow()">+ Add a job line</button>
+         <button type="button" class="small ghost" onclick="packTemplateLive()">🎙️ Live recording template</button></p>
+      <p><button type="submit">Post the pack</button></p>
+    </form>
     ${others.length ? Object.entries(byPerson).map(([uid, ts]) => `
       <h3 style="margin-bottom:4px">${esc(nameOf[uid] || "Team member")}${cityOf[uid] ? ` <span class="muted">· 📍 ${esc(cityOf[uid])}</span>` : ""}</h3>
       ${ts.map(t => `<div class="task">
@@ -599,13 +634,54 @@ async function renderTeamTasks(today){
   $("assignForm").addEventListener("submit", async e => {
     e.preventDefault();
     const { error } = await sb.from("daily_tasks").insert({
-      owner_id: $("asPerson").value, created_by: me.id,
+      owner_id: $("asPerson").value, created_by: me.id, seen: false,
       title: $("asTitle").value.trim(), task_date: today,
       due_date: $("asDue").value || null, area: $("asArea").value,
       project_id: $("asProject").value || null });
     if (error) { viewMsg(esc(error.message)); return; }
     viewMsg("Task assigned.", "ok"); renderTasks();
   });
+  PACK_PEOPLE = (profs || []).filter(p => p.id !== me.id && p.role !== "CEO");
+  $("pkRows").innerHTML = ""; packAddRow();
+  $("packForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const rows = [...document.querySelectorAll(".pk-row")].map(r => ({
+      owner_id: r.querySelector(".pk-person").value,
+      title: r.querySelector(".pk-title").value.trim(),
+      area: r.querySelector(".pk-area").value })).filter(r => r.title);
+    if (!rows.length) { viewMsg("Add at least one job line with a title."); return; }
+    const payload = rows.map(r => ({ ...r, created_by: me.id, seen: false,
+      task_date: todayStr(), due_date: $("pkDue").value || null,
+      project_id: $("pkProject").value || null }));
+    const { error } = await sb.from("daily_tasks").insert(payload);
+    if (error) { viewMsg(esc(error.message)); return; }
+    viewMsg(`Job pack posted — ${payload.length} job(s) sent.`, "ok"); renderTasks();
+  });
+}
+
+/* ---- Project job packs (v3.1) ---- */
+let PACK_PEOPLE = [];
+function packRowHTML(personId, title, area){
+  const people = PACK_PEOPLE.map(p =>
+    `<option value="${p.id}" ${p.id === personId ? "selected" : ""}>${esc(p.name)} (${esc(p.role)})</option>`).join("");
+  return `<div class="pk-row" style="border-top:1px dashed var(--line);padding-top:8px;margin-top:8px">
+    <div class="row"><input class="pk-title" placeholder="Job for this person" value="${esc(title || "")}">
+    <select class="pk-person">${people}</select></div>
+    <div class="row"><label style="flex:1">Area<br><select class="pk-area">${AREAS.map(a =>
+      `<option ${a === area ? "selected" : ""}>${a}</option>`).join("")}</select></label>
+    <button type="button" class="small ghost" onclick="this.closest('.pk-row').remove()">Remove line</button></div>
+  </div>`;
+}
+function packAddRow(personId, title, area){
+  $("pkRows").insertAdjacentHTML("beforeend", packRowHTML(personId, title, area));
+}
+function packTemplateLive(){
+  const byRole = role => (PACK_PEOPLE.find(p => p.role === role) || {}).id || (PACK_PEOPLE[0] || {}).id || "";
+  $("pkRows").innerHTML = "";
+  packAddRow(byRole("Producer"), "Session plan & track list", "Production");
+  packAddRow(byRole("Engineer"), "Recording, mix & master", "Audio");
+  packAddRow(byRole("COO"), "Schedule, artists & logistics", "Admin");
+  viewMsg("Live recording pack loaded — adjust the lines, then Post the pack.", "ok");
 }
 async function verifyTask(id){
   const { error } = await sb.from("daily_tasks")
