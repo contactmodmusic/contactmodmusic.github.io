@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- PORTAL v4 · 2026-12-23 -->
+<!-- PORTAL v4.1 · 2026-12-23 -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -271,6 +271,8 @@ function buildTabs(){
   let tabs;
   if (me.role === "Artist") {
     tabs = [["day","🏠 My Day"],["projects","🎵 Projects"],["calendar","📅 Calendar"],["account","👤 My Account"]];
+  } else if (me.role === "CEO") {
+    tabs = [["day","🏠 My Day"],["ceo","👑 CEO Control"],["projects","🎵 Projects"],["calendar","📅 Calendar"],["team","👥 Team"],["account","👤 My Account"]];
   } else {
     tabs = [["day","🏠 My Day"],["projects","🎵 Projects"],["calendar","📅 Calendar"],["team","👥 Team"],["account","👤 My Account"]];
   }
@@ -284,7 +286,7 @@ function openTab(tab){
   currentTab = tab; viewMsg("");
   $("tabs").querySelectorAll("button").forEach(b =>
     b.classList.toggle("active", b.dataset.tab === tab));
-  ({ day: renderDay, projects: renderProjects, calendar: renderCalendar,
+  ({ day: renderDay, ceo: renderCeo, projects: renderProjects, calendar: renderCalendar,
      team: renderTeam, account: renderAccount,
      submit: renderProjects, artist: renderProjects, room: renderProjects,
      board: renderProjects, tasks: renderDay, dashboard: renderDay,
@@ -818,6 +820,14 @@ async function setStage(id){
   if (error) { viewMsg(esc(error.message)); return; }
   viewMsg("Stage updated.", "ok"); renderProducer();
 }
+/* v4.1: tappable stage pills on the project page — writes submissions.stage,
+   the same field the stage road, Production board and Movement board read. */
+async function setProjectStage(id, stage){
+  const { error } = await sb.from("submissions").update({ stage }).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  viewMsg("✔ Stage updated — everyone watching this project sees the move.", "ok");
+  openRoomProject(id);
+}
 async function addNote(id){
   const note = $("note_" + id).value.trim(); if (!note) return;
   const { error } = await sb.from("progress_notes").insert({ submission_id: id, author_id: me.id, note });
@@ -836,6 +846,10 @@ async function renderMovement(hostEl){
   const { data: allTasks } = await sb.from("daily_tasks").select("*").eq("done", false);
   const tasksByProject = {};
   (allTasks || []).forEach(t => { if (t.project_id) (tasksByProject[t.project_id] = tasksByProject[t.project_id] || []).push(t); });
+  const { data: openSessions } = await sb.from("work_sessions").select("*").is("ended_at", null);
+  const workingByProject = {};
+  (openSessions || []).forEach(s => { if (s.project_id)
+    (workingByProject[s.project_id] = workingByProject[s.project_id] || []).push(nameOf[s.user_id] || "Team member"); });
   const latestNote = {};
   (notes || []).forEach(n => { if (!latestNote[n.submission_id]) latestNote[n.submission_id] = n; });
   const masterOf = {}; (masters || []).forEach(m => masterOf[m.submission_id] = m);
@@ -856,7 +870,8 @@ async function renderMovement(hostEl){
     <div style="border-bottom:1px solid var(--line);padding:10px 0">
       <b>${esc(r.title)}</b> — ${esc(r.artist)} <span class="muted">(${esc(r.project_type)})</span>
       ${m ? `<span class="muted">· Master: ${m.delivered ? "delivered ✔" : "not yet"}</span>` : ""}
-      ${road(r.status)}
+      ${road(r.stage)}
+      ${(workingByProject[r.id] || []).length ? `<div>🔄 <b>In progress</b> — ${(workingByProject[r.id]).map(esc).join(", ")} working on this now</div>` : ""}
       ${n ? `<span class="muted">Last movement:</span> ${esc(n.note)} <span class="muted">— ${esc(nameOf[n.author_id] || "Team")}, ${when(n.created_at)}</span>`
           : `<span class="muted">No team updates yet · submitted ${when(r.created_at)}</span>`}
       ${(tasksByProject[r.id] || []).length ? `<div style="margin-top:4px"><span class="muted">Open tasks on this project:</span>` +
@@ -1131,6 +1146,80 @@ async function quickDecision(id, decision){
   renderDashboard(DASH_HOST);
 }
 
+/* ================= CEO Control (v4.1, CEO only) ================= */
+async function renderCeo(){
+  if (me.role !== "CEO") { openTab("day"); return; }
+  window._pageProject = null;
+  $("viewBody").innerHTML = `
+   <div class="card"><h2>👑 CEO Control</h2>
+     <p class="muted">Everything in the house, in one place: numbers, accounts, notices, enquiries and the boards.</p></div>
+   <div id="ceoDashFull"></div>
+   <div id="ceoAccounts"></div>
+   <div id="ceoEnquiries"></div>
+   <div class="card"><h3>Control boards</h3><p>
+     <button class="small ghost" onclick="openTab('producer')">Production board</button>
+     <button class="small ghost" onclick="openTab('engineer')">Masters</button>
+     <button class="small ghost" onclick="openTab('coo')">Booking enquiries</button>
+     <button class="small ghost" onclick="openTab('team')">Team overview &amp; movement</button>
+   </p></div>`;
+  renderDashboard($("ceoDashFull"));
+  renderCeoAccounts();
+  renderCeoEnquiries();
+}
+async function renderCeoAccounts(){
+  const host = $("ceoAccounts"); if (!host) return;
+  const { data, error } = await sb.from("profiles").select("*").order("created_at");
+  if (error) { host.innerHTML = `<div class="card"><h3>Accounts</h3><p class="muted">${esc(error.message)}</p></div>`; return; }
+  const rows = data || [];
+  const pending = rows.filter(p => !p.approved);
+  const approved = rows.filter(p => p.approved);
+  const head = `<tr><th>Person</th><th>Role</th><th>Status</th><th></th></tr>`;
+  const rowHtml = p => `<tr>
+      <td><b>${esc(p.name || "")}</b> <span class="pill">${esc(p.role)}</span><br>
+        <span class="muted">${esc(p.email)}${p.phone ? "<br>📱 " + esc(p.phone) : ""}${p.city ? "<br>📍 " + esc(p.city) : ""}</span></td>
+      <td><select id="crole_${p.id}">${opts(ROLES, p.role)}</select></td>
+      <td>${p.approved ? `<span class="pill">Approved</span>` : `<span class="pill dim">Pending</span>`}</td>
+      <td style="white-space:nowrap">
+        ${p.approved
+          ? `<button class="small ghost" onclick="ceoSaveAccount('${p.id}', false)">Save role</button>`
+          : `<button class="small" onclick="ceoSaveAccount('${p.id}', true)">Approve</button>
+             <button class="small ghost" onclick="ceoDeleteAccount('${p.id}')">Reject</button>`}
+        ${p.approved && p.id !== me.id ? `<button class="small ghost" onclick="ceoDeleteAccount('${p.id}')">Remove</button>` : ""}
+      </td></tr>`;
+  host.innerHTML = `<div class="card"><h2>👥 Accounts</h2>
+    <h3>⏳ Waiting for approval (${pending.length})</h3>
+    ${pending.length ? `<table>${head}${pending.map(rowHtml).join("")}</table>`
+      : `<p class="muted">No accounts waiting — everyone who asked is in.</p>`}
+    <h3>Team — approved accounts (${approved.length})</h3>
+    ${approved.length ? `<table>${head}${approved.map(rowHtml).join("")}</table>`
+      : `<p class="muted">No approved accounts yet.</p>`}
+    <p class="muted">Only approved accounts can use the portal. Changing a role here changes what that person can see.</p>
+  </div>`;
+}
+async function ceoSaveAccount(id, approve){
+  const patch = { role: $("crole_" + id).value };
+  if (approve) patch.approved = true;
+  const { error } = await sb.from("profiles").update(patch).eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  viewMsg("Account saved.", "ok"); renderCeo();
+}
+async function ceoDeleteAccount(id){
+  if (!confirm("Remove this account's portal profile?")) return;
+  const { error } = await sb.from("profiles").delete().eq("id", id);
+  if (error) { viewMsg(esc(error.message)); return; }
+  renderCeo();
+}
+async function renderCeoEnquiries(){
+  const host = $("ceoEnquiries"); if (!host) return;
+  const { data } = await sb.from("booking_enquiries").select("*")
+    .order("created_at", { ascending: false }).limit(10);
+  const rows = data || [];
+  host.innerHTML = `<div class="card"><h3>📩 Booking enquiries</h3>
+    ${rows.length ? `<ul class="clean">${rows.map(r => `<li><b>${esc(r.requester)}</b> — ${esc(r.artist || "")} · ${esc(r.event_name || "")} (${esc(r.event_date || "no date")}) · <span class="pill">${esc(r.decision)}</span></li>`).join("")}</ul>
+    <p><button class="small ghost" onclick="openTab('coo')">Open booking enquiries</button></p>`
+    : `<p class="muted">No enquiries yet.</p>`}</div>`;
+}
+
 /* ================= Artist room ================= */
 const NOTICE_KINDS = {
   studio: "🎙 I am going to studio",
@@ -1238,6 +1327,11 @@ async function openRoomProject(id){
   const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
   const { data: atts } = canSeeAllProjects()
     ? await sb.from("attachments").select("*").eq("submission_id", id) : { data: [] };
+  const { data: projSessions } = await sb.from("work_sessions")
+    .select("*").eq("project_id", id).is("ended_at", null);
+  const workingNames = (projSessions || []).map(s => nameOf[s.user_id] || "A team member");
+  const workingHtml = workingNames.length
+    ? `<p>🔄 <b>In progress</b> — ${workingNames.map(esc).join(", ")} ${workingNames.length > 1 ? "are" : "is"} working on this now</p>` : "";
   const myOpen = await getOpenSession(me.id);
   const clockBtn = myOpen && myOpen.project_id === id
     ? `<p>🟢 <b>You are clocked in on this project</b> · <span data-live-elapsed data-started="${myOpen.started_at}" data-pause-seconds="${myOpen.pause_seconds || 0}" data-pause-started="${myOpen.pause_started_at || ""}">${fmtDur(sessionSecs(myOpen))}</span>
@@ -1252,9 +1346,13 @@ async function openRoomProject(id){
     <p><span class="pill">${esc(r.status)}</span> <span class="pill dim">${esc(r.project_type)}</span>
        <span class="pill dim">${esc(r.artist)}${r.featuring ? " ft. " + esc(r.featuring) : ""}</span></p>
     ${clockBtn}
+    ${workingHtml}
     <h3>Where this project is</h3>
+    ${canSeeAllProjects() ? `<p class="muted">Tap a stage to move this project — everyone watching it sees the move.</p>
     <p>${STAGES.map((s, i) =>
-      `<span class="pill ${i <= idx ? "" : "dim"}">${i < idx ? "✓ " : i === idx ? "● " : ""}${esc(s)}</span>`).join(" → ")}</p>
+      `<button class="small ${i === idx ? "" : "ghost"}" style="margin:2px 0" onclick="setProjectStage('${r.id}', '${s}')">${i < idx ? "✓ " : i === idx ? "● " : ""}${esc(s)}</button>`).join(" → ")}</p>`
+    : `<p>${STAGES.map((s, i) =>
+      `<span class="pill ${i <= idx ? "" : "dim"}">${i < idx ? "✓ " : i === idx ? "● " : ""}${esc(s)}</span>`).join(" → ")}</p>`}
     <table>
       <tr><th>Target date</th><td>${esc(r.target_date || "—")}</td></tr>
       <tr><th>Ready so far</th><td>${(r.ready_items || []).map(esc).join(", ") || "—"}</td></tr>
