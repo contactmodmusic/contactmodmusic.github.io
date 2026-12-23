@@ -275,7 +275,7 @@ function buildTabs(){
     tabs = [["room","My room"],["submit","Send a project"],["projects","My projects"],
             ["artist","Uploads & dates"]];
   } else {
-    tabs = [["submit","Submit project"],["projects","Projects"],["tasks","Daily tasks"]];
+    tabs = [["submit","Submit project"],["projects","Projects"],["tasks","Daily tasks"],["movement","Movement"]];
     if (me.role === "Producer") tabs.push(["producer","Production board"]);
     if (me.role === "Engineer") tabs.push(["engineer","Masters"]);
     if (me.role === "COO") tabs.push(["coo","Bookings"],["producer","Production"],
@@ -298,7 +298,8 @@ function openTab(tab){
   ({ submit: renderSubmit, projects: renderProjects, tasks: renderTasks,
      artist: renderArtist, producer: renderProducer, engineer: renderEngineer,
      coo: renderCoo, dashboard: renderDashboard, accounts: renderAccounts,
-     account: renderAccount, room: renderRoom, oversight: renderOversight }[tab] || renderSubmit)();
+     account: renderAccount, room: renderRoom, oversight: renderOversight,
+     movement: renderMovement }[tab] || renderSubmit)();
 }
 
 const opts = (list, val) => list.map(o =>
@@ -620,6 +621,40 @@ async function addNote(id){
   const { error } = await sb.from("progress_notes").insert({ submission_id: id, author_id: me.id, note });
   if (error) { viewMsg(esc(error.message)); return; }
   renderProducer();
+}
+
+/* ================= Staff movement board (v2.4) ================= */
+async function renderMovement(){
+  const rows = await fetchSubmissions();
+  const { data: notes } = await sb.from("progress_notes").select("*").order("created_at", { ascending: false });
+  const { data: masters } = await sb.from("master_statuses").select("*");
+  const { data: profs } = await sb.from("profiles").select("id,name");
+  const nameOf = {}; (profs || []).forEach(p => nameOf[p.id] = p.name);
+  const latestNote = {};
+  (notes || []).forEach(n => { if (!latestNote[n.submission_id]) latestNote[n.submission_id] = n; });
+  const masterOf = {}; (masters || []).forEach(m => masterOf[m.submission_id] = m);
+  const when = ts => ts ? new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+  const sorted = [...rows].sort((a, b) => {
+    const ta = (latestNote[a.id]?.created_at || a.created_at || "");
+    const tb = (latestNote[b.id]?.created_at || b.created_at || "");
+    return tb.localeCompare(ta);
+  });
+  const road = status => {
+    const idx = Math.max(0, STAGES.indexOf(status));
+    return `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0">` + STAGES.map((s, i) =>
+      `<span style="font-size:11px;padding:2px 8px;border-radius:20px;border:1px solid var(--gold);${i < idx ? "background:var(--gold);color:#17150f" : i === idx ? "color:var(--gold)" : "opacity:.45"}">${i < idx ? "✓ " : i === idx ? "● " : ""}${esc(s)}</span>`).join("") + `</div>`;
+  };
+  $("viewBody").innerHTML = `<div class="card"><h2>Project movement — whole label</h2>
+    <p class="muted">Staff only. Every project, its stage, and the last movement — newest first.</p>
+    ${sorted.length ? sorted.map(r => { const n = latestNote[r.id]; const m = masterOf[r.id]; return `
+    <div style="border-bottom:1px solid var(--line);padding:10px 0">
+      <b>${esc(r.title)}</b> — ${esc(r.artist)} <span class="muted">(${esc(r.project_type)})</span>
+      ${m ? `<span class="muted">· Master: ${m.delivered ? "delivered ✔" : "not yet"}</span>` : ""}
+      ${road(r.status)}
+      ${n ? `<span class="muted">Last movement:</span> ${esc(n.note)} <span class="muted">— ${esc(nameOf[n.author_id] || "Team")}, ${when(n.created_at)}</span>`
+          : `<span class="muted">No team updates yet · submitted ${when(r.created_at)}</span>`}
+    </div>`; }).join("") : `<p class="muted">No projects yet.</p>`}
+  </div>`;
 }
 
 /* ================= Engineer masters ================= */
