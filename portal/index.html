@@ -594,8 +594,8 @@ async function renderTeamTasks(today){
         : t.due_date ? ` <span class="muted">⏰ due ${esc(t.due_date)}</span>` : "") +
       (t.task_date < today ? ` <span class="carry">carried over</span>` : "");
     return meta + (t.verified
-      ? `<span style="color:#7bc47f">✔✔ Done & verified by CEO · ${timeOf(t.verified_at)}</span>`
-      : `<span style="color:#7bc47f">✔ Done ${timeOf(t.done_at)}</span> — awaiting CEO verification`);
+      ? `<span style="color:#7bc47f">✔✔ Done & verified by ${esc(nameOf[t.verified_by] || "CEO")} · ${timeOf(t.verified_at)}</span>`
+      : `<span style="color:#7bc47f">✔ Done ${timeOf(t.done_at)}</span> — awaiting verification`);
   };
   const peopleOpts = (profs || []).filter(p => p.id !== me.id && p.role !== "CEO")
     .map(p => `<option value="${p.id}">${esc(p.name)} (${esc(p.role)})</option>`).join("");
@@ -628,8 +628,8 @@ async function renderTeamTasks(today){
       ${ts.map(t => `<div class="task">
         <span style="flex:1" class="${t.done ? "done" : ""}">${esc(t.title)}<br>
         <span style="font-size:12px">${chip(t)}</span></span>
-        ${me.role === "CEO" && t.done && !t.verified ? `<button class="small" onclick="verifyTask('${t.id}')">Verify ✔</button>` : ""}
-        ${me.role === "CEO" && t.verified ? `<button class="small ghost" onclick="unverifyTask('${t.id}')">Unverify</button>` : ""}
+        ${["CEO", "COO"].includes(me.role) && t.done && !t.verified ? `<button class="small" onclick="verifyTask('${t.id}')">Verify ✔</button>` : ""}
+        ${["CEO", "COO"].includes(me.role) && t.verified ? `<button class="small ghost" onclick="unverifyTask('${t.id}')">Unverify</button>` : ""}
       </div>`).join("")}`).join("") : `<p class="muted">No team tasks yet today.</p>`}`;
   $("assignForm").addEventListener("submit", async e => {
     e.preventDefault();
