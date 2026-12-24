@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- PORTAL v4.2 · 2026-12-23 -->
+<!-- PORTAL v4.3 · 2026-12-23 -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -378,6 +378,7 @@ function renderSubmit(editRow, hostEl){
         <div><label>Cover art link</label><input id="f_lcover" value="${esc(r.link_cover||"")}"></div>
       </div>
       <label>Video link</label><input id="f_lvideo" value="${esc(r.link_video||"")}">
+      <label>Drive folder link (optional)</label><input type="url" id="f_driveurl" value="${esc(r.drive_url||"")}">
       <div class="row">
         <div><label>Budget needed (amount)</label><input type="number" step="0.01" min="0" id="f_bamount" value="${esc(r.budget_amount ?? "")}"></div>
         <div><label>Budget is for</label><input id="f_bpurpose" value="${esc(r.budget_purpose||"")}"></div>
@@ -408,6 +409,7 @@ function renderSubmit(editRow, hostEl){
       ready_items: [...document.querySelectorAll(".f_ready:checked")].map(c => c.value),
       link_demo: $("f_ldemo").value.trim(), link_cover: $("f_lcover").value.trim(),
       link_video: $("f_lvideo").value.trim(),
+      drive_url: $("f_driveurl").value.trim() || null,
       budget_amount: $("f_bamount").value === "" ? null : Number($("f_bamount").value),
       budget_purpose: $("f_bpurpose").value.trim(), ceo_need: $("f_need").value,
       agreement_status: $("f_agree").value, notes: $("f_notes").value
@@ -1488,6 +1490,19 @@ async function openRoomProject(id){
     : myOpen
     ? `<p class="muted">You are already clocked in on another session — clock out there first to start work here.</p>`
     : `<p><button onclick="clockIn('${id}')">▶ Start work on this project</button></p>`;
+  /* v4.3: Drive project files — staff only (the folder is not shared with
+     artists). Button when a link is set; CEO/COO get a small form to add it. */
+  const driveHtml = !canSeeAllProjects() ? ""
+    : r.drive_url
+    ? `<h3>Project files</h3>
+    <p><a class="btn ghost" href="${esc(r.drive_url)}" target="_blank" rel="noopener">Project files — Google Drive</a></p>`
+    : ["CEO","COO"].includes(me.role)
+    ? `<h3>Project files</h3>
+    <form id="driveForm">
+      <label>Drive folder link</label>
+      <input type="url" id="f_drive" placeholder="Paste the Google Drive folder link for this project">
+      <p><button type="submit" class="small">Save link</button></p>
+    </form>` : "";
   $("viewBody").innerHTML = `
   <div class="card">
     <p><button class="small ghost" onclick="openTab('projects')">← Back to projects</button></p>
@@ -1518,6 +1533,7 @@ async function openRoomProject(id){
       <tr><th>Files</th><td>${(atts || []).map(a =>
         `<a href="#" onclick="downloadAtt('${a.storage_path}');return false;">${esc(a.file_name)}</a>`).join("<br>") || "—"}</td></tr>` : ""}
     </table>
+    ${driveHtml}
   </div>
   <div class="card"><h3>Tasks on this project</h3>
     ${ptasks && ptasks.length ? `<ul class="clean">${ptasks.map(t =>
@@ -1530,6 +1546,15 @@ async function openRoomProject(id){
       `<li>${esc(n.note)} <span class="muted">${esc((n.created_at || "").slice(0, 10))}</span></li>`).join("")}</ul>`
       : `<p class="muted">No updates yet — when the team posts progress on this project, it appears here.</p>`}
   </div>`;
+  const driveForm = $("driveForm");
+  if (driveForm) driveForm.addEventListener("submit", async e => {
+    e.preventDefault();
+    const url = $("f_drive").value.trim();
+    if (!url) return;
+    const { error } = await sb.from("submissions").update({ drive_url: url }).eq("id", id);
+    if (error) { viewMsg(esc(error.message)); return; }
+    openRoomProject(id);
+  });
 }
 
 /* ================= COO: team overview ================= */
