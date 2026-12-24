@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- PORTAL v4.1 · 2026-12-23 -->
+<!-- PORTAL v4.2 · 2026-12-23 -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -61,6 +61,16 @@
   .msg.err{background:#3a1f1a;border:1px solid var(--red);color:#f0c4bb}
   .msg.ok{background:#22301d;border:1px solid var(--green);color:#cfe3c2}
   .msg.info{background:#262019;border:1px solid var(--gold);color:var(--cream)}
+  .upload-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;
+    width:min(920px,calc(100% - 20px));z-index:60;border-radius:12px;padding:16px 46px 16px 16px;
+    font-size:1rem;line-height:1.45;box-shadow:0 10px 34px rgba(0,0,0,.55)}
+  .upload-banner.ok{background:#22301d;border:2px solid var(--green);color:#dff0d2}
+  .upload-banner.err{background:#3a1f1a;border:2px solid var(--red);color:#f6d3cb}
+  .upload-banner.warn{background:#2b2413;border:2px solid var(--gold);color:var(--cream)}
+  .upload-banner .banner-x{position:absolute;top:8px;right:8px;background:transparent;
+    border:1px solid currentColor;color:inherit;padding:2px 9px;border-radius:6px;font-size:.9rem}
+  .upload-banner .banner-retry{margin-top:10px;background:var(--cream);color:#171410}
+  .upload-banner .banner-detail{display:block;margin-top:6px;font-size:.8rem;opacity:.75}
   table{width:100%;border-collapse:collapse;font-size:.92rem}
   th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
   th{color:var(--gold);font-family:Georgia,serif}
@@ -189,6 +199,7 @@
     </div>
     <div id="noticeBox"></div>
     <div id="viewMsg"></div>
+    <div id="uploadBanner"></div>
     <div id="viewBody"></div>
   </section>
 
@@ -225,6 +236,37 @@ function show(view){
 }
 function authMsg(html, cls){ $("authMsg").innerHTML = html ? `<div class="msg ${cls||"err"}">${html}</div>` : ""; }
 function viewMsg(html, cls){ $("viewMsg").innerHTML = html ? `<div class="msg ${cls||"err"}">${html}</div>` : ""; }
+
+/* ================= Upload proof (v4.2) =================
+   An upload is only called "done" after the file is verified in storage
+   AND its database row is read back. Results show in a big sticky banner
+   that stays until the user closes it — an upload can never fail silently. */
+let pendingRetry = null; // retry closure for the last failed upload (same File objects)
+function fmtSize(n){
+  if (n == null || isNaN(n)) return "";
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / (1024 * 1024)).toFixed(1) + " MB";
+}
+function showUploadBanner(html, kind, canRetry, detail){
+  $("uploadBanner").innerHTML = `<div class="upload-banner ${kind}" role="alert">${html}` +
+    (detail ? `<span class="banner-detail">${esc(detail)}</span>` : "") +
+    (canRetry ? `<br><button class="banner-retry" onclick="retryUpload()">↻ Try again</button>` : "") +
+    `<button class="banner-x" onclick="hideUploadBanner()" aria-label="Close">✕</button></div>`;
+}
+function hideUploadBanner(){ $("uploadBanner").innerHTML = ""; pendingRetry = null; }
+async function retryUpload(){
+  const fn = pendingRetry; if (!fn) return;
+  pendingRetry = null; $("uploadBanner").innerHTML = "";
+  await fn();
+}
+async function storageHasFile(path){
+  const cut = path.lastIndexOf("/");
+  const folder = path.slice(0, cut), base = path.slice(cut + 1);
+  const { data, error } = await sb.storage.from("project-files").list(folder, { search: base });
+  if (error || !data) return false;
+  return data.some(o => o.name === base);
+}
 
 $("showRegister").addEventListener("click", e => { e.preventDefault();
   $("loginForm").classList.add("hidden"); $("registerForm").classList.remove("hidden");
@@ -353,6 +395,9 @@ function renderSubmit(editRow, hostEl){
   if (editRow) loadAttachments(editRow.id);
   $("subForm").addEventListener("submit", async e => {
     e.preventDefault();
+    const btn = e.target.querySelector('button[type="submit"]');
+    if (btn && btn.disabled) return; // save already in progress — no double submit
+    if (btn) btn.disabled = true;
     const payload = {
       title: $("f_title").value.trim(), project_type: $("f_type").value,
       artist: $("f_artist").value, featuring: $("f_featuring").value.trim(),
@@ -367,36 +412,99 @@ function renderSubmit(editRow, hostEl){
       budget_purpose: $("f_bpurpose").value.trim(), ceo_need: $("f_need").value,
       agreement_status: $("f_agree").value, notes: $("f_notes").value
     };
-    let subId = editRow && editRow.id, err;
-    if (editRow) ({ error: err } = await sb.from("submissions").update(payload).eq("id", subId));
-    else {
-      const res = await sb.from("submissions").insert({ ...payload, owner_id: me.id }).select().single();
-      err = res.error; if (res.data) subId = res.data.id;
+    try {
+      let subId = editRow && editRow.id, err;
+      if (editRow) ({ error: err } = await sb.from("submissions").update(payload).eq("id", subId));
+      else {
+        const res = await sb.from("submissions").insert({ ...payload, owner_id: me.id }).select().single();
+        err = res.error; if (res.data) subId = res.data.id;
+      }
+      if (err) { viewMsg(esc(err.message)); return; }
+      const wasEdit = !!editRow;
+      if (!editRow && subId) editRow = { id: subId }; // re-submitting now updates THIS project — never a duplicate row
+      const files = [...$("f_files").files];
+      if (files.length && subId) {
+        const ok = await uploadWithProof(subId, files, wasEdit ? "updated" : "saved");
+        if (!ok) return; // red banner + Try again is showing; stay on the form
+        openTab("projects");
+        return;
+      }
+      // No file picked in this submit — say so plainly, never silently.
+      if (editRow && subId) {
+        const { data: atts } = await sb.from("attachments").select("id").eq("submission_id", subId);
+        if (atts && atts.length) {
+          showUploadBanner(`Project updated ✔ — ${atts.length} file(s) already attached to this project.`, "ok", false);
+          openTab("projects");
+          return;
+        }
+      }
+      showUploadBanner("⚠️ Project saved, but NO file is attached yet — open the project and add the file.", "warn", false);
+      openTab("projects");
+    } finally {
+      if (btn) btn.disabled = false;
     }
-    if (err) { viewMsg(esc(err.message)); return; }
-    const files = $("f_files").files;
-    if (files.length && subId) {
-      const upErr = await uploadFiles(subId, files);
-      if (upErr) { viewMsg("Saved, but a file upload failed: " + esc(upErr), "info"); openTab("projects"); return; }
-    }
-    viewMsg(editRow ? "Project updated." : "Project submitted. The CEO can now review it.", "ok");
-    openTab("projects");
   });
 }
 
-async function uploadFiles(submissionId, files){
-  for (const f of files) {
-    const kind = f.type.startsWith("audio") ? "audio"
-      : f.type.startsWith("image") ? (f.name.toLowerCase().includes("cover") ? "cover" : "photo")
-      : "document";
-    const path = `${me.id}/${submissionId}/${Date.now()}_${f.name.replace(/[^\w.\-]+/g, "_")}`;
-    const { error } = await sb.storage.from("project-files").upload(path, f);
-    if (error) return error.message;
-    const { error: e2 } = await sb.from("attachments").insert({
-      submission_id: submissionId, owner_id: me.id, file_name: f.name, storage_path: path, kind });
-    if (e2) return e2.message;
+function attKind(f){
+  return f.type.startsWith("audio") ? "audio"
+    : f.type.startsWith("image") ? (f.name.toLowerCase().includes("cover") ? "cover" : "photo")
+    : "document";
+}
+
+/* Upload one file and PROVE it landed: storage object listed back AND
+   attachments row read back. Returns {ok:true,...} or {ok:false, reason, detail}. */
+async function uploadOneFile(submissionId, item){
+  const f = item.file, path = item.path;
+  const { error } = await sb.storage.from("project-files").upload(path, f);
+  if (error && !/already exists/i.test(error.message || ""))
+    return { ok: false, name: f.name, reason: "the file could not be sent — check your internet connection and try again.", detail: error.message };
+  let { data: row } = await sb.from("attachments").select("*").eq("storage_path", path).maybeSingle();
+  if (!row) {
+    const ins = await sb.from("attachments").insert({
+      submission_id: submissionId, owner_id: me.id, file_name: f.name, storage_path: path, kind: attKind(f) }).select().single();
+    if (ins.error)
+      return { ok: false, name: f.name, reason: "the file was sent, but its portal record could not be saved.", detail: ins.error.message };
+    row = ins.data;
   }
-  return null;
+  if (!row)
+    return { ok: false, name: f.name, reason: "we could not confirm the file's record in the portal.", detail: "" };
+  if (!(await storageHasFile(path)))
+    return { ok: false, name: f.name, reason: "we checked, and the file itself is not in the portal storage.", detail: "" };
+  return { ok: true, name: f.name, size: f.size };
+}
+
+/* Upload every picked file with proof. Success → green banner naming the
+   attached file(s). Any failure → red banner + Try again (same files). */
+async function uploadWithProof(submissionId, files, verb){
+  const items = files.map((f, i) => ({
+    file: f,
+    path: `${me.id}/${submissionId}/${Date.now()}_${i}_${f.name.replace(/[^\w.\-]+/g, "_")}`
+  }));
+  const done = [];
+  const attempt = async (todo) => {
+    const remaining = [];
+    let fail = null;
+    for (const it of todo) {
+      const r = await uploadOneFile(submissionId, it);
+      if (r.ok) done.push(r); else { remaining.push(it); fail = r; }
+    }
+    if (remaining.length) {
+      pendingRetry = async () => {
+        if (await attempt(remaining)) openTab("projects");
+      };
+      showUploadBanner(
+        `❌ Upload FAILED — ${esc(fail.reason)} File “${esc(fail.name)}” is NOT saved.` +
+        (done.length ? ` (${done.length} other file(s) did save.)` : ""),
+        "err", true, fail.detail);
+      return false;
+    }
+    showUploadBanner(
+      `Project ${verb} ✔ — file attached: ${done.map(d => `${esc(d.name)} (${fmtSize(d.size)})`).join(", ")} — verified saved in the portal. The CEO can see it now.`,
+      "ok", false);
+    return true;
+  };
+  return attempt(items);
 }
 
 async function loadAttachments(submissionId){
@@ -775,14 +883,18 @@ async function renderArtist(hostEl){
   </div>`;
   $("contentForm").addEventListener("submit", async e => {
     e.preventDefault();
+    const btn = e.target.querySelector('button[type="submit"]');
+    if (btn && btn.disabled) return; // upload already in progress — no double submit
     const f = $("c_file").files[0]; if (!f) return;
+    const caption = $("c_caption").value.trim();
     const path = `${me.id}/content/${Date.now()}_${f.name.replace(/[^\w.\-]+/g, "_")}`;
-    const { error } = await sb.storage.from("project-files").upload(path, f);
-    if (error) { viewMsg(esc(error.message)); return; }
-    const { error: e2 } = await sb.from("content_uploads").insert({
-      owner_id: me.id, caption: $("c_caption").value.trim(), file_name: f.name, storage_path: path });
-    if (e2) { viewMsg(esc(e2.message)); return; }
-    viewMsg("Content uploaded.", "ok"); renderArtist(artistHost);
+    if (btn) btn.disabled = true;
+    try {
+      const ok = await uploadContentWithProof(f, caption, path);
+      if (ok) renderArtist(artistHost); // banner stays visible above the refreshed list
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   });
   $("dateForm").addEventListener("submit", async e => {
     e.preventDefault();
@@ -793,6 +905,43 @@ async function renderArtist(hostEl){
   });
 }
 async function deleteDate(id){ await sb.from("free_dates").delete().eq("id", id); renderArtist(artistHost); }
+
+/* Artist content upload with proof: storage object listed back AND
+   content_uploads row read back before success is declared.
+   Failure → red banner + Try again with the same file (no re-picking). */
+async function uploadContentWithProof(f, caption, path){
+  const attempt = async () => {
+    const { error } = await sb.storage.from("project-files").upload(path, f);
+    if (error && !/already exists/i.test(error.message || "")) {
+      pendingRetry = attempt;
+      showUploadBanner("❌ Upload FAILED — the file could not be sent — check your internet connection and try again. Your file is NOT saved.",
+        "err", true, error.message);
+      return false;
+    }
+    let { data: row } = await sb.from("content_uploads").select("*").eq("storage_path", path).maybeSingle();
+    if (!row) {
+      const ins = await sb.from("content_uploads").insert({
+        owner_id: me.id, caption, file_name: f.name, storage_path: path }).select().single();
+      if (ins.error) {
+        pendingRetry = attempt;
+        showUploadBanner("❌ Upload FAILED — the file was sent, but its portal record could not be saved. Your file is NOT saved.",
+          "err", true, ins.error.message);
+        return false;
+      }
+      row = ins.data;
+    }
+    if (!row || !(await storageHasFile(path))) {
+      pendingRetry = attempt;
+      showUploadBanner("❌ Upload FAILED — we checked, and the file is not in the portal. Your file is NOT saved.",
+        "err", true, "");
+      return false;
+    }
+    showUploadBanner(`✅ Upload complete — <b>${esc(f.name)}</b> (${fmtSize(f.size)}) is saved in the portal. The CEO can see it now.`,
+      "ok", false);
+    return true;
+  };
+  return attempt();
+}
 
 /* ================= Producer board ================= */
 async function renderProducer(){
